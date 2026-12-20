@@ -162,6 +162,13 @@ function makeMockZotero(opts = {}) {
       ? undefined
       : {
           registerMenu(def) {
+            if (
+              (def.target === "main/library/item" || def.target === "main/library/collection") &&
+              Array.isArray(def.menus) &&
+              def.menus.some((m) => m && m.menuType === "separator")
+            ) {
+              return false;
+            }
             const id = def.menuID;
             menuCalls.push({ op: "register", id, def });
             return id;
@@ -571,6 +578,56 @@ test("MenuManager absent falls back to XUL menus cleanly", async () => {
   assert.equal(tools._kids.length, 3);
   await host.hooks.onShutdown();
   assert.equal(appended.size, 0);
+});
+
+test("v1.0.1: Zotero 10 GROUPED_TARGETS reject top-level separators, partial failure falls back to XUL, and onItemChange returns boolean", async () => {
+  const { zotero, menuCalls, paneCalls } = makeMockZotero();
+  const host = adapter.createProvenanceAdapter({ Zotero: zotero, core });
+  await host.hooks.onStartup();
+  const regs = menuCalls.filter((c) => c.op === "register");
+  assert.equal(regs.length, 3, "All 3 menus must register cleanly without grouped-target separators");
+  for (const r of regs) {
+    if (r.def.target === "main/library/item" || r.def.target === "main/library/collection") {
+      assert.ok(!r.def.menus.some((m) => m.menuType === "separator"), `${r.id} must not include top-level separator`);
+    }
+  }
+  const pane = paneCalls.find((c) => c.op === "register");
+  assert.equal(pane.def.onItemChange({ item: { deleted: false, isNote: () => true, key: "N1" } }), true);
+  assert.equal(pane.def.onItemChange({ item: null }), false);
+  await host.hooks.onShutdown();
+
+  // Partial MenuManager failure unregisters partial IDs and attaches XUL fallback
+  const appended = new Map();
+  const mkPopup = (id) => {
+    const kids = [];
+    return {
+      id,
+      appendChild(n) { kids.push(n); appended.set(n.id, n); },
+      addEventListener() {},
+      removeEventListener() {},
+      _kids: kids,
+    };
+  };
+  const tools = mkPopup("menu_ToolsPopup");
+  const popups = { menu_ToolsPopup: tools, "zotero-itemmenu": mkPopup("zotero-itemmenu"), "zotero-collectionmenu": mkPopup("zotero-collectionmenu") };
+  const fakeWin = {
+    document: {
+      getElementById(id) { return popups[id] || appended.get(id) || null; },
+      createXULElement(tag) { return { tag, id: "", className: "", setAttribute() {}, addEventListener() {}, remove() { appended.delete(this.id); } }; },
+      querySelectorAll() { return [...appended.values()]; },
+    },
+  };
+  const { zotero: zPartial, menuCalls: partialCalls } = makeMockZotero({ windows: [fakeWin] });
+  zPartial.MenuManager.registerMenu = (def) => {
+    if (def.target === "main/library/item") return false;
+    partialCalls.push({ op: "register", id: def.menuID, def });
+    return def.menuID;
+  };
+  const hPartial = adapter.createProvenanceAdapter({ Zotero: zPartial, core });
+  await hPartial.hooks.onStartup();
+  assert.equal(partialCalls.filter((c) => c.op === "unregister").length, 2);
+  assert.equal(tools._kids.length, 3, "XUL fallback Tools menu must attach after partial MenuManager failure");
+  await hPartial.hooks.onShutdown();
 });
 
 test("Zotero note certificate, standalone OLED HTML, and CSV exports satisfy design & privacy invariants", async () => {

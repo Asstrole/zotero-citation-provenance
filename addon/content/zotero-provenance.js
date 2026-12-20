@@ -2458,14 +2458,14 @@
           pluginID: runtimeAddonID,
           target: "main/library/item",
           menus: [
-            { menuType: "separator" },
             {
               menuType: "menuitem",
               l10nID: "citation-provenance-item-audit-note",
               icon: iconUrl,
               onShowing: (_ev, ctx) => {
                 const items = (ctx && ctx.items) || getSelectedItemsSync();
-                if (ctx && ctx.menuElem) ctx.menuElem.hidden = !items.length;
+                if (ctx && typeof ctx.setVisible === "function") ctx.setVisible(items.length > 0);
+                else if (ctx && ctx.menuElem) ctx.menuElem.hidden = !items.length;
               },
               onCommand: async (_ev, ctx) => {
                 const items = (ctx && ctx.items) || getSelectedItemsSync();
@@ -2480,7 +2480,8 @@
               icon: iconUrl,
               onShowing: (_ev, ctx) => {
                 const items = (ctx && ctx.items) || getSelectedItemsSync();
-                if (ctx && ctx.menuElem) ctx.menuElem.hidden = !items.length;
+                if (ctx && typeof ctx.setVisible === "function") ctx.setVisible(items.length > 0);
+                else if (ctx && ctx.menuElem) ctx.menuElem.hidden = !items.length;
               },
               onCommand: async (_ev, ctx) => {
                 const items = (ctx && ctx.items) || getSelectedItemsSync();
@@ -2498,13 +2499,17 @@
           pluginID: runtimeAddonID,
           target: "main/library/collection",
           menus: [
-            { menuType: "separator" },
             {
               menuType: "menuitem",
               l10nID: "citation-provenance-collection-audit",
               icon: iconUrl,
               onCommand: async (_ev, ctx) => {
-                const col = (ctx && ctx.collection) || getSelectedCollectionSync();
+                const col =
+                  (ctx && Array.isArray(ctx.collectionTreeRows) && ctx.collectionTreeRows[0]?.isCollection?.()
+                    ? ctx.collectionTreeRows[0].ref
+                    : null) ||
+                  (ctx && ctx.collection) ||
+                  getSelectedCollectionSync();
                 if (!col) return;
                 const notes = await collectNotesFromCollection(col, Boolean(getPref("includeSubcollections", true)));
                 openAuditWindow({ tab: "notes" });
@@ -2540,6 +2545,10 @@
           ],
         });
         if (toolsMenuId) registeredMenuIds.push(toolsMenuId);
+        if (!itemMenuId || !colMenuId || !toolsMenuId) {
+          unregisterMenusViaManager();
+          return false;
+        }
         return true;
       } catch (e) {
         logError(e);
@@ -2802,6 +2811,7 @@
               const st = getItemIntegrityStatus(doi || item.key);
               setSectionSummary(st === "retracted" ? "Retracted" : last ? `${last.summary.score}/100` : "");
             }
+            return eligible;
           },
           onRender: ({ doc, body, item }) => {
             if (!item || item.deleted) return;
@@ -2916,10 +2926,15 @@
         alive = true;
         registerWithSuiteRegistry();
         await registerPrefPane();
-        const usedManager = registerMenusViaManager();
-        for (const win of zotero?.getMainWindows?.() || []) {
+        const mainWins = zotero?.getMainWindows?.() || [];
+        for (const win of mainWins) {
           injectFtl(win);
-          if (!usedManager) addXulFallbackMenus(win);
+        }
+        const usedManager = registerMenusViaManager();
+        if (!usedManager) {
+          for (const win of mainWins) {
+            addXulFallbackMenus(win);
+          }
         }
         registerItemPaneSection();
         log(`v${runtimeVersion} started (MenuManager=${usedManager})`);

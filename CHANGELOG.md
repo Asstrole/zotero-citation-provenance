@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 (2026-12-20)
+
+- **Fix missing right-click context menu on Zotero 8/10 (`addon/content/zotero-provenance.js`):** Removed disallowed top-level `{ menuType: "separator" }` entries from `GROUPED_TARGETS` (`main/library/item` and `main/library/collection`), which Zotero 10.0.8's `MenuManager` silently rejects (Zotero inserts its own group separator automatically).
+- **Hardened registration & fallback:** Updated `onShowing` to use `ctx.setVisible(...)` when available, resolved Zotero 10 `collectionTreeRows` in `zcp-collection-menu`, verified all 3 menus register (unregistering partial entries and falling back to XUL if any fails), injected Fluent `.ftl` before registering menus/item pane, and returned an explicit boolean from `ItemPaneManager` `onItemChange`.
+- Added regression test in `test/zotero-adapter.test.js` enforcing Zotero 10's `GROUPED_TARGETS` rule.
+
 ## 1.0.0 (2026-12-20)
 
 - Initial public release of **Citation Provenance Auditor** (`zotero-citation-provenance@asstrole`, Layer 4 of the Asstrole Researcher Suite) for Zotero `6.999`–`10.*`.
