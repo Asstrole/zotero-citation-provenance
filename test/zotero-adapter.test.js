@@ -498,7 +498,7 @@ test("ResearcherSuiteRegistry self-bootstraps, patches legacy stripping registri
   assert.ok(reg, "self-bootstrapped Zotero.ResearcherSuiteRegistry");
   const entry = reg.getPlugin("zotero-citation-provenance");
   assert.equal(entry.layer, 4);
-  assert.equal(entry.version, "1.0.0");
+  assert.equal(entry.version, "1.0.3");
   assert.equal(typeof entry.getHealth, "function");
   assert.equal(typeof entry.auditNoteItem, "function");
   assert.equal(typeof entry.auditActiveDraft, "function");
@@ -723,4 +723,118 @@ test("addon/ and docs/ contain zero U+1F338, innerHTML, outerHTML, !important, b
     }
   };
   for (const d of dirs) walk(d);
+});
+
+test("v1.0.3: strips Triage Visual Book links, prefers article PDFs, and manages note editor _popup lifecycle", async () => {
+  // 1. Visual Book link stripping in HTML <a>, literal Markdown inside HTML <p>, and plain Markdown
+  const html = [
+    '<p><a href="zotero://open-pdf/library/items/5ADPQV82">📄 Open PDF Visual Book</a></p>',
+    '<p>[Open PDF Visual Book](zotero://open-pdf/library/items/78RZGG8B)</p>',
+    '<p><a href="zotero://select/library/items/SVG12345">Select SVG Visual Board</a></p>',
+    '<p><a href="zotero://open-pdf/library/items/EXC12345">Open Excalidraw Visual Book</a></p>',
+    '<p>Keep real citation: <a href="zotero://open-pdf/library/items/REAL0001?page=5">Smith, 2020, p. 5</a>.</p>',
+  ].join("");
+  const mdFromHtml = adapter.extractNoteMarkdown(html);
+  assert.doesNotMatch(mdFromHtml, /5ADPQV82/);
+  assert.doesNotMatch(mdFromHtml, /78RZGG8B/);
+  assert.doesNotMatch(mdFromHtml, /SVG12345/);
+  assert.doesNotMatch(mdFromHtml, /EXC12345/);
+  assert.match(mdFromHtml, /Open PDF Visual Book/);
+  assert.match(mdFromHtml, /\[Smith, 2020, p\. 5\]\(zotero:\/\/open-pdf\/library\/items\/REAL0001\?page=5\)/);
+
+  const plainMd = "See [Open PDF Visual Book](zotero://open-pdf/library/items/5ADPQV82) and [Jones, 2021](zotero://open-pdf/library/items/REAL0002?page=2).";
+  const mdFromPlain = adapter.extractNoteMarkdown(plainMd);
+  assert.doesNotMatch(mdFromPlain, /5ADPQV82/);
+  assert.match(mdFromPlain, /REAL0002/);
+
+  // 2. Prefer regular article PDF over Visual Book PDF (fallback when sole PDF)
+  const visPdf = makeMockItem({ id: 701, key: "VISPDF01", itemType: "attachment", parentItemID: 700, attachmentContentType: "application/pdf", attachmentFilename: "Rivera_Visual Book.pdf" });
+  const artPdf = makeMockItem({ id: 702, key: "ARTPDF01", itemType: "attachment", parentItemID: 700, attachmentContentType: "application/pdf", attachmentFilename: "Rivera_2021.pdf" });
+  const workBoth = makeMockItem({ id: 700, key: "WRKBOTH1", fields: { title: "Both PDFs", date: "2021", citationKey: "rivera2021both" }, creators: [{ lastName: "Rivera" }], attachments: [701, 702] });
+  const visOnlyPdf = makeMockItem({ id: 711, key: "VISONLY1", itemType: "attachment", parentItemID: 710, attachmentContentType: "application/pdf", attachmentFilename: "Board.pdf", tags: [{ tag: "#visual-book" }] });
+  const workVisOnly = makeMockItem({ id: 710, key: "WRKVIS01", fields: { title: "Visual Only", date: "2022", citationKey: "vis2022" }, creators: [{ lastName: "Lee" }], attachments: [711] });
+  const noteItem = makeMockItem({ id: 720, key: "NOTPOP01", itemType: "note", noteHtml: "<p>Test note</p>" });
+
+  const makeMockPopup = () => {
+    const kids = [];
+    const listeners = new Map();
+    const popup = {
+      ownerDocument: {
+        createXULElement(tag) {
+          const attrs = new Map();
+          const evs = new Map();
+          const el = {
+            tag,
+            setAttribute(k, v) { attrs.set(k, String(v)); },
+            getAttribute(k) { return attrs.get(k) || null; },
+            addEventListener(t, fn) { evs.set(t, fn); },
+            trigger(t) { return evs.get(t)?.(); },
+            remove() {
+              const i = kids.indexOf(el);
+              if (i >= 0) kids.splice(i, 1);
+            },
+          };
+          return el;
+        },
+      },
+      appendChild(n) { kids.push(n); },
+      querySelectorAll(sel) {
+        if (sel === '[data-zcp-note-menu="1"]') {
+          return kids.filter((k) => k.getAttribute("data-zcp-note-menu") === "1");
+        }
+        return [];
+      },
+      addEventListener(t, fn) { listeners.set(t, fn); },
+      removeEventListener(t, fn) { if (listeners.get(t) === fn) listeners.delete(t); },
+      _kids: kids,
+      _listeners: listeners,
+    };
+    return popup;
+  };
+
+  const existingPopup = makeMockPopup();
+  const newPopup = makeMockPopup();
+  const origRegister = function () { return "orig"; };
+  const { zotero } = makeMockZotero({ items: [workBoth, visPdf, artPdf, workVisOnly, visOnlyPdf, noteItem] });
+  zotero.Notes = {
+    _editorInstances: [{ instanceID: "ed1", _item: noteItem, _popup: existingPopup }],
+    registerEditorInstance: origRegister,
+  };
+
+  const host = adapter.createProvenanceAdapter({ Zotero: zotero, core });
+  assert.equal(adapter.isVisualBookAttachment(visPdf), true);
+  assert.equal(adapter.isVisualBookAttachment(visOnlyPdf), true);
+  assert.equal(adapter.isVisualBookAttachment(artPdf), false);
+
+  const resolvedBoth = await host.api.resolveCitationToZoteroItem({ citekey: "rivera2021both" }, 1);
+  assert.equal(resolvedBoth.attachment.key, "ARTPDF01");
+  const resolvedVisOnly = await host.api.resolveCitationToZoteroItem({ citekey: "vis2022" }, 1);
+  assert.equal(resolvedVisOnly.attachment.key, "VISONLY1");
+
+  // 3. Note editor _popup lifecycle: attach, no duplicates, command runs audit, detach & restore on shutdown
+  await host.hooks.onStartup();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.notEqual(zotero.Notes.registerEditorInstance, origRegister);
+  assert.equal(existingPopup._listeners.has("popupshowing"), true);
+
+  existingPopup._listeners.get("popupshowing")({ target: existingPopup });
+  assert.equal(existingPopup._kids.length, 2);
+  existingPopup._listeners.get("popupshowing")({ target: existingPopup });
+  assert.equal(existingPopup._kids.length, 2, "repeat popupshowing must not duplicate items");
+  assert.match(existingPopup._kids[1].getAttribute("label"), /Audit Note for Citation Provenance/);
+
+  // Command invokes auditNoteItem on editor._item
+  await existingPopup._kids[1].trigger("command");
+  assert.ok(host.api.getLastAuditForFile("NOTPOP01"), "command must audit editor._item");
+
+  // Dynamically registered editor instance hooks its popup too
+  zotero.Notes.registerEditorInstance({ instanceID: "ed2", _item: noteItem, _popup: newPopup });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(newPopup._listeners.has("popupshowing"), true);
+
+  await host.hooks.onShutdown();
+  assert.equal(zotero.Notes.registerEditorInstance, origRegister);
+  assert.equal(existingPopup._listeners.size, 0);
+  assert.equal(existingPopup._kids.length, 0);
+  assert.equal(newPopup._listeners.size, 0);
 });

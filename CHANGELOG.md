@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 (2026-12-20)
+
+- **ProseMirror note-editor right-click menu (`addon/content/zotero-provenance.js`):** Hooks existing `Zotero.Notes._editorInstances` and wraps `Zotero.Notes.registerEditorInstance` (fully cleaned up in `onShutdown()`) to inject **🛡️ Audit Note for Citation Provenance** inside open Zotero notes, launching the Audit Window directly on the active note.
+- **Ignore Taxonomy Triage Visual Book navigation links (`addon/content/zotero-provenance.js`):** Strips `zotero://` targets from `Open PDF Visual Book`, `Select SVG Visual Board`, and `Open Excalidraw Visual Book` links during Markdown extraction (both HTML `<a>` anchors and literal Markdown links) so Triage summary navigation links do not raise false `Missing Refs`.
+- **Prefer article PDFs over Visual Book PDFs (`addon/content/zotero-provenance.js`):** Added `isVisualBookAttachment()` and updated `resolvePdfAttachment()` to prefer non-Visual-Book PDF attachments (falling back to a Visual Book only if it is the sole PDF).
+- Added regression tests in `test/zotero-adapter.test.js` covering Visual Book link stripping, article PDF preference, and note-editor `editor._popup` attach/detach lifecycle.
+
 ## 1.0.2 (2026-12-20)
 
 - **Fix Audit Window dropping behind Zotero on KDE Plasma 6 / Wayland (`addon/content/zotero-provenance.js`):** Switched `openDialog()` features from `chrome,dialog=no,...` to **`chrome,dialog,dependent,...`** (matching `zotero-taxonomy-triage` `v1.4.3`), so the non-modal Audit Workspace stays stacked above Zotero.
