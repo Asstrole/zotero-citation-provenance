@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 (2026-12-20)
+
+- **Fix Audit Window dropping behind Zotero on KDE Plasma 6 / Wayland (`addon/content/zotero-provenance.js`):** Switched `openDialog()` features from `chrome,dialog=no,...` to **`chrome,dialog,dependent,...`** (matching `zotero-taxonomy-triage` `v1.4.3`), so the non-modal Audit Workspace stays stacked above Zotero.
+- **Silent headless PDF extraction (`addon/content/zotero-provenance.js`, `addon/prefs.js`, `addon/content/preferences.xhtml`):** Added Tier 1B headless `Zotero.PDFWorker.getFullText(att.id, null, true)` (`\f`-delimited page text extracted off the UI thread with zero reader tabs opened and zero focus theft), checked already-open reader tabs first (Tier 1A), and changed `openPdfForExtraction` default to `false` (opt-in Tier 1C fallback only, keeping `auditWin.focus()` restored).
+- Added regression test in `test/zotero-adapter.test.js` covering headless `Zotero.PDFWorker` (`0` `Reader.open` calls) and `chrome,dialog,dependent` window stacking.
+
 ## 1.0.1 (2026-12-20)
 
 - **Fix missing right-click context menu on Zotero 8/10 (`addon/content/zotero-provenance.js`):** Removed disallowed top-level `{ menuType: "separator" }` entries from `GROUPED_TARGETS` (`main/library/item` and `main/library/collection`), which Zotero 10.0.8's `MenuManager` silently rejects (Zotero inserts its own group separator automatically).

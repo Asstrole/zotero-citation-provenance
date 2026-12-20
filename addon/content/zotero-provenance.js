@@ -1480,7 +1480,24 @@
       return null;
     }
 
-    async function readPdfTextLayerFromReader(att) {
+    async function readPdfViaWorker(att) {
+      if (!att || !zotero?.PDFWorker || typeof zotero.PDFWorker.getFullText !== "function") {
+        return null;
+      }
+      try {
+        const res = await zotero.PDFWorker.getFullText(att.id, null, true);
+        const text = typeof res === "string" ? res : typeof res?.text === "string" ? res.text : "";
+        if (!text.trim()) return null;
+        const pages = core.pagesFromPlainText(text);
+        if (!pages.length) return null;
+        return { pages, kind: "zotero-pdf-worker", partial: false };
+      } catch (e) {
+        log(`Headless PDFWorker extraction failed for ${att.key || att.id}: ${e.message || e}`);
+        return null;
+      }
+    }
+
+    async function readPdfTextLayerFromReader(att, { allowOpen = false } = {}) {
       if (customReadPdfTextLayer) {
         return customReadPdfTextLayer(att);
       }
@@ -1490,11 +1507,11 @@
       let reader = (zotero.Reader._readers || []).find((r) => r.itemID === att.id && !r._isTabClosed) || null;
       let openedByUs = false;
       if (!reader) {
-        if (!getPref("openPdfForExtraction", true) || typeof zotero.Reader.open !== "function") {
+        if (!allowOpen || !getPref("openPdfForExtraction", false) || typeof zotero.Reader.open !== "function") {
           return null;
         }
         openedByUs = true;
-        const opened = await zotero.Reader.open(att.id, null, { openInBackground: false });
+        const opened = await zotero.Reader.open(att.id, null, { openInBackground: true });
         reader =
           opened ||
           (await waitUntil(() => (zotero.Reader._readers || []).find((r) => r.itemID === att.id && !r._isTabClosed), 15000, 100));
@@ -1551,6 +1568,11 @@
           try {
             mainWin?.Zotero_Tabs?.close?.(reader.tabID);
             if (prevTabID) mainWin?.Zotero_Tabs?.select?.(prevTabID);
+          } catch (_) {}
+        }
+        if (openedByUs && auditWin && !isDeadWin(auditWin)) {
+          try {
+            auditWin.focus?.();
           } catch (_) {}
         }
       }
@@ -1645,10 +1667,10 @@
         }
       }
 
-      // Tier 1: PDF.js text layer (full printed-page fidelity)
+      // Tier 1A: Custom hook or already-open PDF.js reader tab (zero new tabs)
       if (resolved.attachment && getPref("usePdfTextLayer", true)) {
         try {
-          const pdfData = await readPdfTextLayerFromReader(resolved.attachment);
+          const pdfData = await readPdfTextLayerFromReader(resolved.attachment, { allowOpen: false });
           if (pdfData && Array.isArray(pdfData.itemsPerPage) && pdfData.itemsPerPage.length) {
             const pages = core.pagesFromTextItems(pdfData.itemsPerPage, pdfData.pageLabels);
             const res = {
@@ -1662,7 +1684,38 @@
             return res;
           }
         } catch (e) {
-          log(`Tier 1 PDF.js extraction failed for ${resolved.attachment.key}: ${e.message || e}`);
+          log(`Tier 1A PDF.js extraction failed for ${resolved.attachment.key}: ${e.message || e}`);
+        }
+
+        // Tier 1B: Silent headless Zotero.PDFWorker (zero reader tabs opened, zero focus theft)
+        const workerRes = await readPdfViaWorker(resolved.attachment);
+        if (workerRes && workerRes.pages.length) {
+          if (lruKey) cacheSet(lruKey, workerRes);
+          return Object.assign({}, workerRes, {
+            title: resolved.title,
+            zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri,
+          });
+        }
+
+        // Tier 1C: Opt-in temporary reader tab fallback (disabled by default)
+        if (getPref("openPdfForExtraction", false)) {
+          try {
+            const pdfData = await readPdfTextLayerFromReader(resolved.attachment, { allowOpen: true });
+            if (pdfData && Array.isArray(pdfData.itemsPerPage) && pdfData.itemsPerPage.length) {
+              const pages = core.pagesFromTextItems(pdfData.itemsPerPage, pdfData.pageLabels);
+              const res = {
+                pages,
+                kind: "zotero-pdf",
+                partial: false,
+                title: resolved.title,
+                zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri,
+              };
+              if (lruKey) cacheSet(lruKey, { pages, kind: res.kind, partial: false });
+              return res;
+            }
+          } catch (e) {
+            log(`Tier 1C PDF.js tab fallback failed for ${resolved.attachment.key}: ${e.message || e}`);
+          }
         }
       }
 
@@ -1997,6 +2050,11 @@
         await applyProvenanceTagsToItem(opts.targetItem, audit, shield);
       }
       notifyState("audit-complete");
+      if (auditWin && !isDeadWin(auditWin)) {
+        try {
+          auditWin.focus?.();
+        } catch (_) {}
+      }
       return bundle;
     }
 
@@ -2073,6 +2131,11 @@
       recordHistory(key, bundle);
       if (opts.openWindow) openAuditWindow({ bundle });
       notifyState("audit-complete");
+      if (auditWin && !isDeadWin(auditWin)) {
+        try {
+          auditWin.focus?.();
+        } catch (_) {}
+      }
       return bundle;
     }
 
@@ -2375,7 +2438,7 @@
       auditWin = win.openDialog(
         "chrome://citation-provenance/content/audit-window.xhtml",
         "zcp-audit-window",
-        "chrome,dialog=no,centerscreen,resizable,width=1280,height=820",
+        "chrome,dialog,dependent,centerscreen,resizable,width=1280,height=820",
         io
       );
       try {

@@ -7,7 +7,7 @@ pref("extensions.zotero.citation-provenance.includeSubcollections", true);
 
 // ── Source Text Resolution Cascade ──────────────────────────────────────────
 pref("extensions.zotero.citation-provenance.usePdfTextLayer", true);
-pref("extensions.zotero.citation-provenance.openPdfForExtraction", true);
+pref("extensions.zotero.citation-provenance.openPdfForExtraction", false);
 pref("extensions.zotero.citation-provenance.closeReaderAfter", true);
 pref("extensions.zotero.citation-provenance.useFulltextFallback", true);
 pref("extensions.zotero.citation-provenance.useAnnotationsFallback", true);

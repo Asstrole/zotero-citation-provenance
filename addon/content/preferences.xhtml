@@ -32,8 +32,8 @@
 
   <groupbox>
     <label><html:h2>Quote Sources &amp; Detection</html:h2></label>
-    <checkbox label="Read PDF.js text layer for exact printed page-label verification" preference="extensions.zotero.citation-provenance.usePdfTextLayer" native="true"/>
-    <checkbox label="Temporarily open closed PDF attachments during verification" preference="extensions.zotero.citation-provenance.openPdfForExtraction" native="true"/>
+    <checkbox label="Use headless Zotero PDFWorker / open PDF.js text layer for exact page-label verification" preference="extensions.zotero.citation-provenance.usePdfTextLayer" native="true"/>
+    <checkbox label="Fallback only: temporarily open closed PDF tabs if headless extraction fails" preference="extensions.zotero.citation-provenance.openPdfForExtraction" native="true"/>
     <checkbox label="Close temporary reader tabs automatically after extraction" preference="extensions.zotero.citation-provenance.closeReaderAfter" native="true"/>
     <checkbox label="Fall back to Zotero.Fulltext cache when PDF text layer is unavailable" preference="extensions.zotero.citation-provenance.useFulltextFallback" native="true"/>
     <checkbox label="Fall back to child annotations (marked partial) when full text is absent" preference="extensions.zotero.citation-provenance.useAnnotationsFallback" native="true"/>

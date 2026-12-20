@@ -630,6 +630,49 @@ test("v1.0.1: Zotero 10 GROUPED_TARGETS reject top-level separators, partial fai
   await hPartial.hooks.onShutdown();
 });
 
+test("v1.0.2: silent headless PDFWorker extraction (zero Reader.open calls) and chrome,dialog,dependent stacking", async () => {
+  const openDialogCalls = [];
+  const workerCalls = [];
+  const fakeWin = {
+    openDialog(url, name, features, io) {
+      openDialogCalls.push({ url, name, features, io });
+      return { closed: false, focus() {}, close() {} };
+    },
+  };
+  const pdfAtt = makeMockItem({ id: 402, key: "PDFWRK01", libraryID: 1, itemType: "attachment", parentItemID: 401, attachmentContentType: "application/pdf" });
+  const workItem = makeMockItem({
+    id: 401,
+    key: "WRKWRK01",
+    libraryID: 1,
+    fields: { title: "Headless Worker Paper", date: "2021", citationKey: "rivera2021" },
+    creators: [{ lastName: "Rivera" }],
+    attachments: [402],
+  });
+  const { zotero, readerCalls } = makeMockZotero({ windows: [fakeWin], items: [workItem, pdfAtt] });
+  zotero.PDFWorker = {
+    async getFullText(attId, maxPages, isPriority) {
+      workerCalls.push({ attId, maxPages, isPriority });
+      return { text: "Page one preamble.\fExact headless quote verified here.\fPage three.", extractedPages: 3, totalPages: 3 };
+    },
+  };
+  const host = adapter.createProvenanceAdapter({ Zotero: zotero, core });
+  const pagesRes = await host.api.resolveSourcePages(
+    { raw: "(Rivera, 2021, p. 2)", surname: "Rivera", year: "2021", locator: "2" },
+    1
+  );
+  assert.ok(pagesRes, "Headless PDFWorker must resolve source pages");
+  assert.equal(pagesRes.kind, "zotero-pdf-worker");
+  assert.equal(workerCalls.length, 1);
+  assert.equal(workerCalls[0].isPriority, true);
+  assert.equal(readerCalls.length, 0, "Zero Reader.open tabs should open by default");
+  assert.ok(pagesRes.pages.some((p) => p.text.includes("Exact headless quote verified here.")));
+
+  host.api.openAuditWindow({ parentWin: fakeWin, tab: "findings" });
+  assert.equal(openDialogCalls.length, 1);
+  assert.match(openDialogCalls[0].features, /\bchrome,dialog,dependent,/);
+  assert.doesNotMatch(openDialogCalls[0].features, /dialog=no/);
+});
+
 test("Zotero note certificate, standalone OLED HTML, and CSV exports satisfy design & privacy invariants", async () => {
   const { zotero, createdNotes, collections } = makeMockZotero();
   const host = adapter.createProvenanceAdapter({ Zotero: zotero, core });
