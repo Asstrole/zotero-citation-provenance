@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "zotero-citation-provenance@asstrole": {
+      "updates": [
+        {
+          "version": "1.0.0",
+          "update_link": "https://github.com/Asstrole/zotero-citation-provenance/releases/download/v1.0.0/zotero-citation-provenance.xpi",
+          "update_hash": "sha512:22fbe837a293a7711a543aa3fc30bcb9bafba64ca04ff373dc3f646f95234b392c325389b7e36003f00936cee244b394f23e179d26fb6378335e2a1c0780670e",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "6.999",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

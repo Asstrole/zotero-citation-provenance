@@ -1,0 +1,80 @@
+<vbox id="zcp-prefpane" onload="window.CitationProvenancePrefs &amp;&amp; window.CitationProvenancePrefs.init()"
+      xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:style>
+    #zcp-prefpane .zcp-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
+    #zcp-prefpane .zcp-brand-row h2 { margin: 0; font-size: 1.25em; }
+    #zcp-prefpane .zcp-logo-graphic { width: 76px; height: 46px; flex: 0 0 auto; display: block; }
+    #zcp-prefpane .zcp-suite-strip { display: flex; flex-direction: column; gap: 7px; margin-block: 4px 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.42); background: rgba(251, 191, 36, 0.08); }
+    #zcp-prefpane .zcp-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    #zcp-prefpane .zcp-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.1); }
+    #zcp-prefpane .zcp-suite-pill.is-active { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); }
+    #zcp-prefpane .zcp-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
+    #zcp-prefpane .zcp-suite-pill.is-active .zcp-suite-dot { background: #34d399; }
+    #zcp-prefpane .zcp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px; }
+    #zcp-prefpane .zcp-privacy { margin-block: 4px 8px; padding: 8px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.10); font-size: 0.92em; line-height: 1.42; }
+    #zcp-prefpane .zcp-status { margin-top: 6px; padding: 6px 8px; border-radius: 5px; background: rgba(52, 211, 153, 0.14); font-size: 0.92em; }
+  </html:style>
+
+  <html:div class="zcp-brand-row">
+    <html:img src="chrome://citation-provenance/content/icons/logo-bento.svg" width="76" height="46" alt="" class="zcp-logo-graphic"/>
+    <html:h2>Citation Provenance Auditor</html:h2>
+  </html:div>
+
+  <html:div class="zcp-suite-strip">
+    <html:div id="zcp-suite-pills" class="zcp-suite-pills"></html:div>
+    <html:div class="zcp-row">
+      <button id="zcp-pref-open-workspace" label="Open Audit Workspace"/>
+      <button id="zcp-pref-clear-cache" label="Clear Source &amp; Shield Cache"/>
+    </html:div>
+    <html:div id="zcp-pref-status" class="zcp-status" hidden="true"></html:div>
+  </html:div>
+
+  <groupbox>
+    <label><html:h2>Quote Sources &amp; Detection</html:h2></label>
+    <checkbox label="Read PDF.js text layer for exact printed page-label verification" preference="extensions.zotero.citation-provenance.usePdfTextLayer" native="true"/>
+    <checkbox label="Temporarily open closed PDF attachments during verification" preference="extensions.zotero.citation-provenance.openPdfForExtraction" native="true"/>
+    <checkbox label="Close temporary reader tabs automatically after extraction" preference="extensions.zotero.citation-provenance.closeReaderAfter" native="true"/>
+    <checkbox label="Fall back to Zotero.Fulltext cache when PDF text layer is unavailable" preference="extensions.zotero.citation-provenance.useFulltextFallback" native="true"/>
+    <checkbox label="Fall back to child annotations (marked partial) when full text is absent" preference="extensions.zotero.citation-provenance.useAnnotationsFallback" native="true"/>
+    <checkbox label="Allow cross-library fallback when personal/group URI is unspecified" preference="extensions.zotero.citation-provenance.crossLibraryFallback" native="true"/>
+    <checkbox label="Include nested subcollections when auditing collection notes" preference="extensions.zotero.citation-provenance.includeSubcollections" native="true"/>
+    <html:div class="zcp-row">
+      <label value="Minimum words in a direct quotation:"/>
+      <html:input type="number" min="2" max="12" style="width: 5em;" preference="extensions.zotero.citation-provenance.minQuoteWords"/>
+    </html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Integrity Shield (Offline First + Opt-In Network)</html:h2></label>
+    <html:div class="zcp-privacy">
+      All quote verification, page-locator matching, reference cross-checks, and native <html:code>Zotero.Retractions</html:code> checks run <html:strong>100% offline</html:strong>. Network requests to Crossref or OpenAlex execute only after you trigger them explicitly and transmit <html:strong>bare DOIs only</html:strong>.
+    </html:div>
+    <checkbox label="Check native offline Zotero.Retractions database during audits" preference="extensions.zotero.citation-provenance.useLocalRetractions" native="true"/>
+    <checkbox label="Show confirmation dialog listing DOI count and hosts before network requests" preference="extensions.zotero.citation-provenance.confirmBeforeNetwork" native="true"/>
+    <checkbox label="Query Crossref (api.crossref.org) for retractions, errata, and preprint relations" preference="extensions.zotero.citation-provenance.useCrossref" native="true"/>
+    <checkbox label="Query OpenAlex (api.openalex.org) for retraction flags and published versions" preference="extensions.zotero.citation-provenance.useOpenAlex" native="true"/>
+    <html:div class="zcp-row">
+      <label value="Optional polite-pool mailto:"/>
+      <html:input type="text" style="width: 18em;" placeholder="you@example.org" preference="extensions.zotero.citation-provenance.mailto"/>
+    </html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Certificates, Tag Write-Back &amp; Appearance</html:h2></label>
+    <checkbox label="Opt-in: write #citation-provenance and #provenance-* status tags after auditing notes" preference="extensions.zotero.citation-provenance.writeAuditTags" native="true"/>
+    <html:div class="zcp-row">
+      <label value="Certificate Note collection name:"/>
+      <html:input type="text" style="width: 18em;" preference="extensions.zotero.citation-provenance.reportCollection"/>
+    </html:div>
+    <html:div class="zcp-row">
+      <label value="Default Audit Window theme:"/>
+      <menulist preference="extensions.zotero.citation-provenance.window.theme" native="true">
+        <menupopup>
+          <menuitem value="dark" label="Eye-Safe OLED Near-Black (#05070a)"/>
+          <menuitem value="light" label="Archival Light Paper"/>
+        </menupopup>
+      </menulist>
+    </html:div>
+  </groupbox>
+</vbox>

@@ -1,0 +1,889 @@
+/* Citation Provenance Auditor for Zotero 7+ — Standalone OLED #05070a Bento Workspace (MIT) */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --zcp-bg: #05070a;
+  --zcp-surface: #0b101b;
+  --zcp-surface-2: #111827;
+  --zcp-border: #24324a;
+  --zcp-text: #e2e8f0;
+  --zcp-fg-strong: #f8fafc;
+  --zcp-muted: #94a3b8;
+  --zcp-faint: #64748b;
+  --zcp-accent: #fbbf24;
+  --zcp-accent-bg: rgba(251, 191, 36, 0.14);
+  --zcp-accent-bd: rgba(251, 191, 36, 0.45);
+  --zcp-ok: #34d399;
+  --zcp-ok-bg: rgba(16, 185, 129, 0.15);
+  --zcp-ok-bd: rgba(52, 211, 153, 0.42);
+  --zcp-warn: #fbbf24;
+  --zcp-warn-bg: rgba(245, 158, 11, 0.16);
+  --zcp-warn-bd: rgba(251, 191, 36, 0.46);
+  --zcp-bad: #f87171;
+  --zcp-bad-bg: rgba(239, 68, 68, 0.18);
+  --zcp-bad-bd: rgba(248, 113, 113, 0.52);
+  --zcp-vio: #a78bfa;
+  --zcp-vio-bg: rgba(167, 139, 250, 0.12);
+  --zcp-sky: #38bdf8;
+  --zcp-sky-bg: rgba(56, 189, 248, 0.14);
+  --zcp-row-hover: rgba(56, 189, 248, 0.08);
+  --zcp-row-sel: rgba(251, 191, 36, 0.12);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --zcp-bg: #f8fafc;
+  --zcp-surface: #ffffff;
+  --zcp-surface-2: #f1f5f9;
+  --zcp-border: #cbd5e1;
+  --zcp-text: #1e293b;
+  --zcp-fg-strong: #0f172a;
+  --zcp-muted: #475569;
+  --zcp-faint: #64748b;
+  --zcp-accent: #b45309;
+  --zcp-accent-bg: rgba(245, 158, 11, 0.14);
+  --zcp-accent-bd: rgba(180, 83, 9, 0.45);
+  --zcp-ok: #047857;
+  --zcp-ok-bg: rgba(16, 185, 129, 0.12);
+  --zcp-ok-bd: rgba(5, 150, 105, 0.42);
+  --zcp-warn: #b45309;
+  --zcp-warn-bg: rgba(245, 158, 11, 0.14);
+  --zcp-warn-bd: rgba(180, 83, 9, 0.44);
+  --zcp-bad: #b91c1c;
+  --zcp-bad-bg: rgba(220, 38, 38, 0.12);
+  --zcp-bad-bd: rgba(185, 28, 28, 0.42);
+  --zcp-vio: #6d28d9;
+  --zcp-vio-bg: rgba(124, 58, 237, 0.08);
+  --zcp-sky: #0284c7;
+  --zcp-sky-bg: rgba(14, 165, 233, 0.12);
+  --zcp-row-hover: rgba(15, 23, 42, 0.04);
+  --zcp-row-sel: rgba(245, 158, 11, 0.14);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+window#zcp-audit-window {
+  background: var(--zcp-bg);
+  color: var(--zcp-text);
+  margin: 0;
+  padding: 0;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12.5px;
+}
+
+.zcp-root {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  padding: 14px 18px 18px;
+  gap: 10px;
+  background: var(--zcp-bg);
+  color: var(--zcp-text);
+}
+
+/* ── Header Bar & Bento Brand Logo ───────────────────────────────────────── */
+
+.zcp-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--zcp-border);
+  flex-shrink: 0;
+}
+
+.zcp-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.zcp-logo-host {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  line-height: 0;
+}
+
+.zcp-logo-host svg {
+  width: 76px;
+  height: 46px;
+  display: block;
+}
+
+.zcp-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zcp-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--zcp-fg-strong);
+  letter-spacing: -0.01em;
+}
+
+.zcp-subtitle {
+  font-size: 11.5px;
+  color: var(--zcp-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.zcp-btn,
+.zcp-mini-btn {
+  appearance: none;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-surface);
+  color: var(--zcp-text);
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.zcp-btn:hover,
+.zcp-mini-btn:hover {
+  border-color: var(--zcp-accent);
+  color: var(--zcp-fg-strong);
+}
+
+.zcp-btn-cta {
+  background: var(--zcp-accent-bg);
+  border-color: var(--zcp-accent-bd);
+  color: var(--zcp-accent);
+}
+
+.zcp-btn-ok {
+  background: var(--zcp-ok-bg);
+  border-color: var(--zcp-ok-bd);
+  color: var(--zcp-ok);
+}
+
+.zcp-btn-danger {
+  background: var(--zcp-bad-bg);
+  border-color: var(--zcp-bad-bd);
+  color: var(--zcp-bad);
+}
+
+.zcp-mini-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+  height: 23px;
+}
+
+/* ── Status Banner ───────────────────────────────────────────────────────── */
+
+.zcp-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--zcp-ok-bd);
+  background: var(--zcp-ok-bg);
+  color: var(--zcp-ok);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.zcp-status-banner.is-warn {
+  border-color: var(--zcp-warn-bd);
+  background: var(--zcp-warn-bg);
+  color: var(--zcp-warn);
+}
+
+.zcp-status-banner.is-error {
+  border-color: var(--zcp-bad-bd);
+  background: var(--zcp-bad-bg);
+  color: var(--zcp-bad);
+}
+
+/* ── Recessed Tab Tray ───────────────────────────────────────────────────── */
+
+.zcp-nav-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.zcp-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  background: var(--zcp-surface-2);
+  border: 1px solid var(--zcp-border);
+  border-radius: 9px;
+}
+
+.zcp-tab-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--zcp-muted);
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.zcp-tab-btn:hover {
+  color: var(--zcp-text);
+}
+
+.zcp-tab-btn.is-active {
+  background: var(--zcp-surface);
+  color: var(--zcp-accent);
+  border-color: var(--zcp-accent-bd);
+}
+
+/* ── Accented 144x56 Tab Feature Banner ──────────────────────────────────── */
+
+.zcp-tab-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--zcp-surface);
+  border: 1px solid var(--zcp-border);
+  border-left: 3px solid var(--banner-accent, var(--zcp-accent));
+  flex-shrink: 0;
+}
+
+.zcp-tab-banner-svg {
+  flex: 0 0 144px;
+  line-height: 0;
+}
+
+.zcp-tab-banner-svg svg {
+  width: 144px;
+  height: 56px;
+  display: block;
+}
+
+.zcp-tab-banner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.zcp-tab-banner-kicker {
+  align-self: flex-start;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--zcp-accent-bg);
+  color: var(--banner-accent, var(--zcp-accent));
+  border: 1px solid var(--banner-accent, var(--zcp-accent));
+}
+
+.zcp-tab-banner-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--zcp-fg-strong);
+}
+
+.zcp-tab-banner-desc {
+  font-size: 11.8px;
+  color: var(--zcp-muted);
+}
+
+/* ── Score Hero & Filter Pills ───────────────────────────────────────────── */
+
+.zcp-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--zcp-surface);
+  border: 1px solid var(--zcp-border);
+  flex-shrink: 0;
+}
+
+.zcp-ring {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+}
+
+.zcp-ring svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.zcp-ring-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--zcp-fg-strong);
+}
+
+.zcp-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.zcp-kpi {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--zcp-surface-2);
+  border: 1px solid var(--zcp-border);
+  min-width: 82px;
+}
+
+.zcp-kpi-val {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.zcp-kpi-lbl {
+  font-size: 10.5px;
+  color: var(--zcp-muted);
+}
+
+.zcp-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.zcp-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.zcp-pill {
+  appearance: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-surface-2);
+  color: var(--zcp-muted);
+  cursor: pointer;
+}
+
+.zcp-pill.is-zero {
+  opacity: 0.48;
+}
+
+.zcp-pill.is-active {
+  border-color: var(--zcp-accent-bd);
+  background: var(--zcp-accent-bg);
+  color: var(--zcp-accent);
+  opacity: 1;
+}
+
+.zcp-search {
+  min-width: 210px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-surface);
+  color: var(--zcp-text);
+  font-size: 12px;
+}
+
+/* ── Split Workspace, Draggable Resizers & Collapsible Drawer Rail ───────── */
+
+.zcp-body-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 10px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding-bottom: 10px;
+}
+
+.zcp-body-scroll > * {
+  flex-shrink: 0;
+}
+
+.zcp-split {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.zcp-split.is-stacked {
+  flex-direction: column;
+}
+
+.zcp-table-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 260px;
+  min-height: 150px;
+  overflow: hidden;
+}
+
+.zcp-table-wrap {
+  flex: 1 1 auto;
+  flex-shrink: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  border: 1px solid var(--zcp-border);
+  border-radius: 10px;
+  background: var(--zcp-surface);
+}
+
+.zcp-body-scroll > .zcp-table-wrap {
+  flex: 0 0 auto;
+  max-height: 460px;
+}
+
+.zcp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.zcp-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  text-align: left;
+  padding: 8px 10px;
+  background: var(--zcp-surface-2);
+  color: var(--zcp-muted);
+  border-bottom: 1px solid var(--zcp-border);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.zcp-table tbody td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--zcp-border);
+  vertical-align: top;
+}
+
+.zcp-table tbody tr {
+  cursor: pointer;
+}
+
+.zcp-table tbody tr:hover {
+  background: var(--zcp-row-hover);
+}
+
+.zcp-table tbody tr.is-selected-row {
+  background: var(--zcp-row-sel);
+}
+
+.zcp-resizer {
+  flex: 0 0 10px;
+  cursor: col-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.zcp-resizer::after {
+  content: "";
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--zcp-border);
+}
+
+.zcp-resizer:hover::after,
+.zcp-resizer.is-dragging::after {
+  background: var(--zcp-accent);
+  height: 76px;
+}
+
+.zcp-resizer.is-horizontal {
+  flex: 0 0 10px;
+  width: 100%;
+  height: 10px;
+  cursor: row-resize;
+}
+
+.zcp-resizer.is-horizontal::after {
+  width: 56px;
+  height: 3px;
+}
+
+.zcp-resizer.is-horizontal:hover::after,
+.zcp-resizer.is-horizontal.is-dragging::after {
+  background: var(--zcp-accent);
+  width: 96px;
+  height: 3px;
+}
+
+.zcp-evidence-drawer {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 360px;
+  min-width: 240px;
+  min-height: 140px;
+  border: 1px solid var(--zcp-border);
+  border-radius: 10px;
+  background: var(--zcp-surface);
+  overflow: hidden;
+}
+
+.zcp-split.is-stacked .zcp-evidence-drawer {
+  width: 100%;
+  flex: 0 0 210px;
+}
+
+.zcp-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--zcp-border);
+  background: var(--zcp-surface-2);
+  flex-shrink: 0;
+}
+
+.zcp-drawer-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--zcp-fg-strong);
+}
+
+.zcp-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.zcp-collapsed-drawer {
+  flex: 0 0 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  margin-left: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-surface);
+}
+
+.zcp-split.is-stacked .zcp-collapsed-drawer {
+  flex: 0 0 34px;
+  flex-direction: row;
+  width: 100%;
+  margin-left: 0;
+  margin-top: 8px;
+  padding: 4px 10px;
+}
+
+.zcp-drawer-expand-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-bg);
+  color: var(--zcp-accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.zcp-drawer-vlabel {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--zcp-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.zcp-split.is-stacked .zcp-drawer-vlabel {
+  writing-mode: horizontal-tb;
+  transform: none;
+}
+
+/* ── Semantic Status Cell Pills, True-Color Dots & Variance Diffs ────────── */
+
+.zcp-cell-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--zcp-border);
+  white-space: nowrap;
+}
+
+.zcp-cell-pill.is-ok {
+  background: var(--zcp-ok-bg);
+  color: var(--zcp-ok);
+  border-color: var(--zcp-ok-bd);
+}
+
+.zcp-cell-pill.is-outdated {
+  background: var(--zcp-warn-bg);
+  color: var(--zcp-warn);
+  border-color: var(--zcp-warn-bd);
+}
+
+.zcp-cell-pill.is-missing {
+  background: var(--zcp-vio-bg);
+  color: var(--zcp-vio);
+  border: 1px dashed var(--zcp-vio);
+}
+
+.zcp-cell-pill.is-retracted {
+  background: var(--zcp-bad-bg);
+  color: var(--zcp-bad);
+  border-color: var(--zcp-bad-bd);
+}
+
+.zcp-cell-pill.is-muted {
+  background: var(--zcp-surface-2);
+  color: var(--zcp-muted);
+}
+
+.zcp-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 7px;
+}
+
+.zcp-dot.is-white {
+  box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.85);
+}
+
+.zcp-diff-del {
+  background: rgba(248, 113, 113, 0.18);
+  color: var(--zcp-bad);
+  border-bottom: 1px dashed var(--zcp-bad);
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.zcp-diff-ins {
+  background: rgba(52, 211, 153, 0.18);
+  color: var(--zcp-ok);
+  border-bottom: 1px solid var(--zcp-ok);
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.zcp-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.2px;
+}
+
+.zcp-muted {
+  color: var(--zcp-muted);
+}
+
+.zcp-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* ── Draft Paste, Cards & Certificate Preview ────────────────────────────── */
+
+.zcp-card {
+  border: 1px solid var(--zcp-border);
+  border-radius: 10px;
+  background: var(--zcp-surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zcp-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.zcp-textarea {
+  width: 100%;
+  min-height: 170px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-bg);
+  color: var(--zcp-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.zcp-pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-bg);
+  color: var(--zcp-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: auto;
+  max-height: 360px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.zcp-evidence-box {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-bg);
+  font-size: 12px;
+  line-height: 1.48;
+  word-break: break-word;
+}
+
+.zcp-field-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--zcp-muted);
+}
+
+/* ── Confirm Modal Overlay ───────────────────────────────────────────────── */
+
+.zcp-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(5, 7, 10, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.zcp-modal-card {
+  width: min(500px, 94vw);
+  border-radius: 12px;
+  border: 1px solid var(--zcp-accent-bd);
+  background: var(--zcp-surface);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zcp-modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--zcp-fg-strong);
+}
+
+.zcp-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.zcp-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--zcp-muted);
+  font-size: 12.2px;
+}
+
+/* ── Print Styles (Archival Light Paper) ─────────────────────────────────── */
+
+@media print {
+  :root,
+  [data-theme="dark"] {
+    color-scheme: light;
+    --zcp-bg: #ffffff;
+    --zcp-surface: #ffffff;
+    --zcp-surface-2: #f8fafc;
+    --zcp-border: #cbd5e1;
+    --zcp-text: #0f172a;
+    --zcp-fg-strong: #0f172a;
+    --zcp-muted: #475569;
+    --zcp-accent: #92400e;
+  }
+  .zcp-actions,
+  .zcp-nav-row,
+  .zcp-filter-bar,
+  .zcp-resizer,
+  .zcp-collapsed-drawer {
+    display: none;
+  }
+  .zcp-root {
+    height: auto;
+    overflow: visible;
+  }
+}

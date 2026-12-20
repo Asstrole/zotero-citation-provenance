@@ -1,0 +1,3020 @@
+/* Citation Provenance Auditor for Zotero 7+ — Layer 4 Host Adapter & Suite Integration (MIT)
+ * Dual-mode: exports pure helpers + createProvenanceAdapter via module.exports for Node tests,
+ * and initializes Zotero.CitationProvenance when loaded by addon/bootstrap.js.
+ */
+/* global Zotero, Services, Components, IOUtils, rootURI, addonID, addonVersion, CitationProvenanceCore */
+(function (root) {
+  "use strict";
+
+  const PREF_PREFIX = "extensions.zotero.citation-provenance.";
+  const PLUGIN_ID = "zotero-citation-provenance";
+  const DEFAULT_ADDON_ID = "zotero-citation-provenance@asstrole";
+  const DEFAULT_VERSION = "1.0.0";
+  const MAX_SOURCE_CACHE = 24;
+  const PROVENANCE_TAG = "#citation-provenance";
+  const CERTIFICATE_TAG = "#provenance-certificate";
+  const STATUS_TAGS = Object.freeze({
+    pass: "#provenance-pass",
+    warn: "#provenance-warn",
+    "preprint-upgraded": "#provenance-preprint-upgraded",
+    concern: "#provenance-concern",
+    retracted: "#provenance-retracted",
+  });
+  const STATUS_TAG_SET = new Set(Object.values(STATUS_TAGS));
+  const STATUS_RANK = Object.freeze({
+    pass: 0,
+    clean: 0,
+    "not-found": 0,
+    error: 0,
+    skipped: 0,
+    warn: 1,
+    "preprint-upgraded": 2,
+    "preprint-superseded": 2,
+    erratum: 3,
+    concern: 3,
+    retracted: 4,
+  });
+
+  const MENU_CLASS = "zcp-injected-menu";
+  const TOOLS_AUDIT_DRAFT_ID = "zcp-tools-audit-draft";
+  const TOOLS_OPEN_WINDOW_ID = "zcp-tools-open-window";
+  const TOOLS_SETTINGS_ID = "zcp-tools-settings";
+  const ITEM_SEP_ID = "zcp-item-sep";
+  const ITEM_AUDIT_ID = "zcp-item-audit-note";
+  const ITEM_SHIELD_ID = "zcp-item-check-shield";
+  const COL_SEP_ID = "zcp-col-sep";
+  const COL_AUDIT_ID = "zcp-col-audit-notes";
+  const PANE_SECTION_ID = "citation-provenance-shield";
+  const PANE_STYLE_ID = "zcp-item-pane-style";
+  const XHTML_NS = "http://www.w3.org/1999/xhtml";
+
+  // ── Pure Utilities ────────────────────────────────────────────────────────
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escapeAttr(value) {
+    return escapeHtml(value);
+  }
+
+  function decodeHtmlEntities(str) {
+    return String(str || "")
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const code = parseInt(dec, 10);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+      })
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;/gi, "'")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&amp;/gi, "&");
+  }
+
+  function sanitizeFileName(name) {
+    return (
+      String(name || "Provenance_Audit")
+        .replace(/[<>:"/\\|?*\x00-\x1F]+/g, "_")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 96) || "Provenance_Audit"
+    );
+  }
+
+  function safeGetField(item, fieldName) {
+    if (!item) return "";
+    if (typeof item.getField === "function") {
+      try {
+        const v = item.getField(fieldName, false, true);
+        if (v !== undefined && v !== null) return String(v);
+      } catch (_) {
+        try {
+          const v2 = item.getField(fieldName);
+          if (v2 !== undefined && v2 !== null) return String(v2);
+        } catch (__) {
+          return "";
+        }
+      }
+    }
+    if (item[fieldName] !== undefined && item[fieldName] !== null) {
+      return String(item[fieldName]);
+    }
+    return "";
+  }
+
+  function getItemTypeName(item, zotero) {
+    if (!item) return "";
+    if (typeof item.itemType === "string" && item.itemType) return item.itemType;
+    if (typeof item.isAnnotation === "function" && item.isAnnotation()) return "annotation";
+    if (typeof item.isAttachment === "function" && item.isAttachment()) return "attachment";
+    if (typeof item.isNote === "function" && item.isNote()) return "note";
+    if (item.itemTypeID != null && zotero && zotero.ItemTypes && typeof zotero.ItemTypes.getName === "function") {
+      try {
+        return String(zotero.ItemTypes.getName(item.itemTypeID) || "");
+      } catch (_) {}
+    }
+    return "document";
+  }
+
+  function getItemTags(item) {
+    if (!item) return [];
+    let raw = [];
+    if (typeof item.getTags === "function") {
+      try {
+        raw = item.getTags() || [];
+      } catch (_) {
+        raw = [];
+      }
+    } else if (Array.isArray(item.tags)) {
+      raw = item.tags;
+    }
+    return raw
+      .map((t) => {
+        if (typeof t === "string") return t;
+        if (t && typeof t.tag === "string") return t.tag;
+        return null;
+      })
+      .filter(Boolean);
+  }
+
+  function isPdfAttachmentItem(item) {
+    if (!item) return false;
+    if (typeof item.isPDFAttachment === "function") {
+      try {
+        return Boolean(item.isPDFAttachment());
+      } catch (_) {}
+    }
+    const ct = String(item.attachmentContentType || item.contentType || "");
+    const fn = String(item.attachmentFilename || item.filename || safeGetField(item, "title") || "");
+    return /application\/pdf/i.test(ct) || /\.pdf$/i.test(fn);
+  }
+
+  function resolveLibraryDescriptor(libraryID, zotero) {
+    const fallbackId =
+      libraryID != null
+        ? Number(libraryID)
+        : (zotero && zotero.Libraries && zotero.Libraries.userLibraryID) || 1;
+    try {
+      if (zotero && zotero.Libraries && typeof zotero.Libraries.get === "function") {
+        const lib = zotero.Libraries.get(fallbackId);
+        if (lib) {
+          const isGroup = lib.libraryType === "group" || lib.type === "group";
+          const groupID = isGroup ? String(lib.groupID || lib.id || fallbackId) : null;
+          return {
+            libraryID: fallbackId,
+            libraryType: isGroup ? "group" : "user",
+            groupID,
+            libPath: isGroup && groupID ? `groups/${groupID}` : "library",
+          };
+        }
+      }
+      if (zotero && zotero.Groups && typeof zotero.Groups.getGroupIDFromLibraryID === "function") {
+        const gid = zotero.Groups.getGroupIDFromLibraryID(fallbackId);
+        if (gid) {
+          return {
+            libraryID: fallbackId,
+            libraryType: "group",
+            groupID: String(gid),
+            libPath: `groups/${gid}`,
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      libraryID: fallbackId,
+      libraryType: "user",
+      groupID: null,
+      libPath: "library",
+    };
+  }
+
+  function resolveGroupLibraryID(groupID, zotero) {
+    if (groupID == null || String(groupID).trim() === "") return null;
+    const targetGid = String(groupID).trim();
+    try {
+      if (zotero && zotero.Groups && typeof zotero.Groups.getLibraryIDFromGroupID === "function") {
+        const lid = zotero.Groups.getLibraryIDFromGroupID(Number(targetGid));
+        if (lid != null && Number(lid) > 0) return Number(lid);
+      }
+    } catch (_) {}
+    try {
+      if (zotero && zotero.Libraries && typeof zotero.Libraries.getAll === "function") {
+        const libs = zotero.Libraries.getAll() || [];
+        for (const lib of libs) {
+          const isGroup = lib && (lib.libraryType === "group" || lib.type === "group");
+          if (isGroup && String(lib.groupID || "") === targetGid) {
+            return Number(lib.libraryID != null ? lib.libraryID : lib.id);
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function parseZoteroUri(uri) {
+    const raw = String(uri || "").trim();
+    const m = /^zotero:\/\/(open-pdf|select)\/(library|groups\/(\d+))\/items\/([A-Za-z0-9]{8})(?:\?([^#\s]+))?/i.exec(raw);
+    if (!m) return null;
+    const out = {
+      action: m[1].toLowerCase(),
+      groupId: m[3] ? String(m[3]) : null,
+      itemKey: m[4].toUpperCase(),
+      page: null,
+      annotationKey: null,
+      raw,
+    };
+    if (m[5]) {
+      for (const pair of m[5].split("&")) {
+        const eq = pair.indexOf("=");
+        const k = (eq >= 0 ? pair.slice(0, eq) : pair).toLowerCase();
+        const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : "";
+        if (k === "page" && v) out.page = v;
+        else if (k === "annotation" && v) out.annotationKey = v.toUpperCase();
+      }
+    }
+    return out;
+  }
+
+  function buildZoteroPdfUri(libDesc, attachmentKey, pdfPage) {
+    if (!attachmentKey) return null;
+    const libPath = (libDesc && libDesc.libPath) || "library";
+    const pagePart = pdfPage && Number(pdfPage) >= 1 ? `?page=${Math.round(Number(pdfPage))}` : "";
+    return `zotero://open-pdf/${libPath}/items/${String(attachmentKey).toUpperCase()}${pagePart}`;
+  }
+
+  function buildZoteroSelectUri(libDesc, itemKey) {
+    if (!itemKey) return null;
+    const libPath = (libDesc && libDesc.libPath) || "library";
+    return `zotero://select/${libPath}/items/${String(itemKey).toUpperCase()}`;
+  }
+
+  function extractItemCitekey(item, zotero) {
+    if (!item) return "";
+    const direct = safeGetField(item, "citationKey").trim();
+    if (direct) return direct;
+    try {
+      const km = zotero && zotero.BetterBibTeX && zotero.BetterBibTeX.KeyManager;
+      if (km && typeof km.get === "function" && item.id != null) {
+        const rec = km.get(item.id);
+        if (rec && rec.citationKey) return String(rec.citationKey).trim();
+      }
+    } catch (_) {}
+    const extra = safeGetField(item, "extra");
+    if (extra) {
+      const m = /(?:^|\n)\s*(?:citation\s+key|tex\.citationkey)\s*:\s*(\S+)/i.exec(extra);
+      if (m) return m[1].trim();
+    }
+    return "";
+  }
+
+  function extractItemDoi(item, core) {
+    if (!item) return "";
+    const norm = (val) => (core && typeof core.normalizeDoi === "function" ? core.normalizeDoi(val) : String(val || "").trim().toLowerCase());
+    const direct = safeGetField(item, "DOI").trim();
+    if (direct) return norm(direct);
+    const extra = safeGetField(item, "extra");
+    if (extra) {
+      const m = /(?:^|\n)\s*doi\s*:\s*(\S+)/i.exec(extra);
+      if (m) return norm(m[1].trim());
+    }
+    return "";
+  }
+
+  function extractItemCreators(item) {
+    if (!item) return [];
+    if (typeof item.getCreators === "function") {
+      try {
+        const c = item.getCreators();
+        if (Array.isArray(c)) return c;
+      } catch (_) {}
+    }
+    if (Array.isArray(item.creators)) return item.creators;
+    return [];
+  }
+
+  function extractItemYear4(item) {
+    const dateStr = safeGetField(item, "date");
+    const m = /\b((?:1[5-9]|20)\d{2})\b/.exec(dateStr);
+    return m ? m[1] : "";
+  }
+
+  function extractItemTitle(item) {
+    const t = safeGetField(item, "title").trim();
+    if (t) return t;
+    if (item && item.attachmentFilename) return String(item.attachmentFilename);
+    if (item && item.key) return String(item.key);
+    return "Untitled Item";
+  }
+
+  function extractNoteTitle(item, fallback = "Zotero Note") {
+    if (!item) return fallback;
+    if (typeof item.getNoteTitle === "function") {
+      try {
+        const t = String(item.getNoteTitle() || "").trim();
+        if (t) return t;
+      } catch (_) {}
+    }
+    const raw = typeof item.getNote === "function" ? String(item.getNote() || "") : String(item.noteHtml || item.note || "");
+    const md = extractNoteMarkdown(raw);
+    const firstLine = md
+      .split("\n")
+      .map((l) => l.replace(/^#+\s*/, "").trim())
+      .find(Boolean);
+    return firstLine ? firstLine.slice(0, 100) : fallback;
+  }
+
+  /** Convert Zotero ProseMirror HTML notes into Markdown preserving links, headings, blockquotes, and lists. */
+  function extractNoteMarkdown(rawHtmlOrMd) {
+    const input = String(rawHtmlOrMd || "");
+    if (!input.trim()) return "";
+    if (!/<\/?(?:div|p|br|h[1-6]|blockquote|li|ul|ol|a|span|strong|em|b|i|pre|code)\b/i.test(input)) {
+      return input.replace(/\r\n/g, "\n").trim();
+    }
+    let s = input.replace(/\r\n/g, "\n");
+    s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+    s = s.replace(/<style[\s\S]*?<\/style>/gi, "");
+    s = s.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
+      const cleanHref = decodeHtmlEntities(href).trim();
+      const cleanLabel = decodeHtmlEntities(String(label || "").replace(/<[^>]+>/g, "")).trim();
+      if (!cleanHref) return cleanLabel;
+      if (/^zotero:\/\//i.test(cleanHref)) {
+        return `[${cleanLabel || cleanHref}](${cleanHref})`;
+      }
+      if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(cleanHref)) {
+        return cleanLabel && cleanLabel.includes("10.") ? cleanLabel : cleanHref;
+      }
+      return cleanLabel ? `${cleanLabel} (${cleanHref})` : cleanHref;
+    });
+    s = s.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, lvl, inner) => {
+      const hashes = "#".repeat(Number(lvl) || 2);
+      const text = String(inner || "").replace(/<[^>]+>/g, "").trim();
+      return `\n\n${hashes} ${text}\n\n`;
+    });
+    s = s.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner) => {
+      const cleaned = String(inner || "")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/p>\s*<p\b[^>]*>/gi, "\n")
+        .replace(/<[^>]+>/g, "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => `> ${line}`)
+        .join("\n");
+      return `\n\n${cleaned}\n\n`;
+    });
+    s = s.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_, inner) => {
+      const text = String(inner || "")
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      return text ? `\n- ${text}` : "";
+    });
+    s = s.replace(/<br\s*\/?>/gi, "\n");
+    s = s.replace(/<\/(?:p|div|ul|ol|tr|table|thead|tbody)>/gi, "\n\n");
+    s = s.replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, "**$1**");
+    s = s.replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, "*$1*");
+    s = s.replace(/<\/?[A-Za-z][^>]*>/g, "");
+    s = decodeHtmlEntities(s);
+    s = s
+      .split("\n")
+      .map((line) => line.replace(/[ \t]+$/g, ""))
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return s;
+  }
+
+  function hasInlineDiffTokens(text) {
+    return /\[-[\s\S]*?-\]|\{\+[\s\S]*?\+\}/.test(String(text || ""));
+  }
+
+  /** Render inline [-del-]{+ins+} diff to safe HTML using border-bottom styling only. */
+  function renderDiffHtml(detail) {
+    const text = String(detail || "");
+    const re = /(\[-[\s\S]*?-\]|\{\+[\s\S]*?\+\})/g;
+    let last = 0;
+    let out = "";
+    let m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) out += escapeHtml(text.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith("[-")) {
+        out += `<span style="background:rgba(248,113,113,0.18);color:#f87171;border-bottom:1px dashed #f87171;padding:0 2px;border-radius:3px;">${escapeHtml(tok.slice(2, -2))}</span>`;
+      } else {
+        out += `<span style="background:rgba(52,211,153,0.18);color:#34d399;border-bottom:1px solid #34d399;padding:0 2px;border-radius:3px;">${escapeHtml(tok.slice(2, -2))}</span>`;
+      }
+      last = m.index + tok.length;
+    }
+    if (last < text.length) out += escapeHtml(text.slice(last));
+    return out;
+  }
+
+  // ── Amber Shield Bento SVG Brand Assets (76x46 logo + 144x56 banners) ────
+
+  function renderProvenanceLogoBentoSvg(theme = "dark") {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = isLight ? "#d97706" : "#fbbf24";
+    const ok = isLight ? "#059669" : "#34d399";
+    const warn = isLight ? "#d97706" : "#f59e0b";
+    const sky = isLight ? "#0284c7" : "#38bdf8";
+    const gradId = `zcp-logo-hub-${isLight ? "light" : "dark"}`;
+    const hubTop = isLight ? "#f59e0b" : "#fbbf24";
+    const hubBottom = isLight ? "#92400e" : "#b45309";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Citation Provenance Auditor logo">`,
+      `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+      `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+      `</linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+      `<path d="M19 11.5 L27 14.8 V21.5 C27 26.8 23.6 30.8 19 32.8 C14.4 30.8 11 26.8 11 21.5 V14.8 Z" fill="#ffffff" fill-opacity="0.24" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>`,
+      `<path d="M15.6 22.2 L18 24.7 L22.8 19.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<path d="M33 15.5 C36.5 15.5 36.5 11.5 40 11.5 M33 23 L40 23 M33 30.5 C36.5 30.5 36.5 34.5 40 34.5" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" stroke-opacity="0.82"/>`,
+      `<circle cx="36.2" cy="23" r="1.4" fill="${acc}"/>`,
+      `<rect x="40" y="5" width="31" height="10.5" rx="3.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.55"/>`,
+      `<rect x="43.5" y="9" width="17" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.72"/>`,
+      `<circle cx="65.8" cy="10.25" r="2.2" fill="${ok}"/>`,
+      `<rect x="40" y="17.75" width="31" height="10.5" rx="3.5" fill="${cell}" stroke="${warn}" stroke-opacity="0.55"/>`,
+      `<rect x="43.5" y="21.75" width="14" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.72"/>`,
+      `<circle cx="65.8" cy="23" r="2.2" fill="${warn}"/>`,
+      `<rect x="40" y="30.5" width="31" height="10.5" rx="3.5" fill="${cell}" stroke="${sky}" stroke-opacity="0.55"/>`,
+      `<rect x="43.5" y="34.5" width="11" height="2.6" rx="1.3" fill="${sky}" fill-opacity="0.9"/>`,
+      `<rect x="56" y="34.5" width="5.5" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.55"/>`,
+      `<circle cx="65.8" cy="35.75" r="2.2" fill="${ok}"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function renderProvenanceTabBannerSvg(tabId = "findings", theme = "dark") {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const amb = isLight ? "#d97706" : "#fbbf24";
+    const ok = isLight ? "#059669" : "#34d399";
+    const bad = isLight ? "#dc2626" : "#f87171";
+    const vio = isLight ? "#7c3aed" : "#a78bfa";
+    const sky = isLight ? "#0284c7" : "#38bdf8";
+    const gradTop = isLight ? "#f59e0b" : "#fbbf24";
+    const gradBot = isLight ? "#92400e" : "#b45309";
+    const gid = `zcp-ban-${tabId}-${isLight ? "l" : "d"}`;
+
+    let body = "";
+    if (tabId === "shield") {
+      body = [
+        `<rect x="8" y="8" width="38" height="40" rx="8" fill="url(#${gid})"/>`,
+        `<path d="M27 15 L36 18.8 V26 C36 31.8 32 36.2 27 38.4 C22 36.2 18 31.8 18 26 V18.8 Z" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-width="1.6"/>`,
+        `<circle cx="27" cy="24.5" r="2.2" fill="#ffffff"/>`,
+        `<rect x="25.7" y="28.2" width="2.6" height="5.2" rx="1.3" fill="#ffffff"/>`,
+        `<path d="M46 28 H56" stroke="${amb}" stroke-width="1.5" stroke-dasharray="2.5 2"/>`,
+        `<rect x="56" y="10" width="78" height="10" rx="3.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.6"/>`,
+        `<circle cx="64" cy="15" r="2.6" fill="${ok}"/>`,
+        `<rect x="71" y="13.7" width="44" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.7"/>`,
+        `<rect x="56" y="23" width="78" height="10" rx="3.5" fill="${cell}" stroke="${amb}" stroke-opacity="0.6"/>`,
+        `<circle cx="64" cy="28" r="2.6" fill="${amb}"/>`,
+        `<rect x="71" y="26.7" width="34" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.7"/>`,
+        `<rect x="56" y="36" width="78" height="10" rx="3.5" fill="${cell}" stroke="${bad}" stroke-opacity="0.7"/>`,
+        `<circle cx="64" cy="41" r="2.6" fill="${bad}"/>`,
+        `<rect x="71" y="39.7" width="26" height="2.6" rx="1.3" fill="${bad}" fill-opacity="0.7"/>`,
+      ].join("");
+    } else if (tabId === "notes") {
+      body = [
+        `<rect x="8" y="8" width="38" height="40" rx="8" fill="${cell}" stroke="${sky}" stroke-opacity="0.65"/>`,
+        `<rect x="14" y="15" width="24" height="3" rx="1.5" fill="${sky}"/>`,
+        `<rect x="14" y="22" width="26" height="2.4" rx="1.2" fill="${muted}" fill-opacity="0.7"/>`,
+        `<rect x="14" y="28" width="20" height="2.4" rx="1.2" fill="${muted}" fill-opacity="0.55"/>`,
+        `<rect x="14" y="34" width="22" height="2.4" rx="1.2" fill="${amb}" fill-opacity="0.8"/>`,
+        `<path d="M46 28 H58" stroke="${sky}" stroke-width="1.5"/>`,
+        `<circle cx="52" cy="28" r="2.2" fill="${sky}"/>`,
+        `<rect x="58" y="9" width="76" height="11" rx="3.5" fill="${cell}" stroke="${stroke}"/>`,
+        `<rect x="64" y="13.2" width="46" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.7"/>`,
+        `<circle cx="125" cy="14.5" r="2.8" fill="${ok}"/>`,
+        `<rect x="58" y="22.5" width="76" height="11" rx="3.5" fill="${cell}" stroke="${stroke}"/>`,
+        `<rect x="64" y="26.7" width="38" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.7"/>`,
+        `<circle cx="125" cy="28" r="2.8" fill="${amb}"/>`,
+        `<rect x="58" y="36" width="76" height="11" rx="3.5" fill="${cell}" stroke="${stroke}"/>`,
+        `<rect x="64" y="40.2" width="30" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.7"/>`,
+        `<circle cx="125" cy="41.5" r="2.8" fill="${sky}"/>`,
+      ].join("");
+    } else if (tabId === "certificates") {
+      body = [
+        `<rect x="8" y="8" width="38" height="40" rx="8" fill="url(#${gid})"/>`,
+        `<rect x="16" y="15" width="22" height="26" rx="3" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-width="1.4"/>`,
+        `<path d="M21 28 L25.5 32.5 L33 23" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+        `<rect x="54" y="9" width="25" height="38" rx="5" fill="${cell}" stroke="${ok}" stroke-opacity="0.55"/>`,
+        `<circle cx="66.5" cy="20" r="4" fill="${ok}" fill-opacity="0.25" stroke="${ok}" stroke-width="1.2"/>`,
+        `<rect x="59" y="31" width="15" height="2.5" rx="1.2" fill="${muted}" fill-opacity="0.75"/>`,
+        `<rect x="61" y="37" width="11" height="2.2" rx="1.1" fill="${ok}" fill-opacity="0.75"/>`,
+        `<rect x="83" y="9" width="25" height="38" rx="5" fill="${cell}" stroke="${amb}" stroke-opacity="0.55"/>`,
+        `<circle cx="95.5" cy="20" r="4" fill="${amb}" fill-opacity="0.25" stroke="${amb}" stroke-width="1.2"/>`,
+        `<rect x="88" y="31" width="15" height="2.5" rx="1.2" fill="${muted}" fill-opacity="0.75"/>`,
+        `<rect x="90" y="37" width="11" height="2.2" rx="1.1" fill="${amb}" fill-opacity="0.75"/>`,
+        `<rect x="112" y="9" width="24" height="38" rx="5" fill="${cell}" stroke="${vio}" stroke-opacity="0.55"/>`,
+        `<circle cx="124" cy="20" r="4" fill="${vio}" fill-opacity="0.25" stroke="${vio}" stroke-width="1.2"/>`,
+        `<rect x="117" y="31" width="14" height="2.5" rx="1.2" fill="${muted}" fill-opacity="0.75"/>`,
+        `<rect x="119" y="37" width="10" height="2.2" rx="1.1" fill="${vio}" fill-opacity="0.75"/>`,
+      ].join("");
+    } else {
+      body = [
+        `<rect x="8" y="8" width="38" height="40" rx="8" fill="url(#${gid})"/>`,
+        `<circle cx="27" cy="28" r="11" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="3.2"/>`,
+        `<circle cx="27" cy="28" r="11" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-dasharray="54 70" stroke-linecap="round" transform="rotate(-90 27 28)"/>`,
+        `<rect x="54" y="10" width="82" height="10.5" rx="3.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.6"/>`,
+        `<rect x="60" y="14" width="44" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.75"/>`,
+        `<circle cx="127" cy="15.2" r="2.6" fill="${ok}"/>`,
+        `<rect x="54" y="23" width="82" height="10.5" rx="3.5" fill="${cell}" stroke="${amb}" stroke-opacity="0.6"/>`,
+        `<rect x="60" y="27" width="32" height="2.6" rx="1.3" fill="${amb}" fill-opacity="0.85"/>`,
+        `<rect x="95" y="27" width="22" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.5"/>`,
+        `<circle cx="127" cy="28.2" r="2.6" fill="${amb}"/>`,
+        `<rect x="54" y="36" width="82" height="10.5" rx="3.5" fill="${cell}" stroke="${bad}" stroke-opacity="0.65"/>`,
+        `<rect x="60" y="40" width="24" height="2.6" rx="1.3" fill="${bad}" fill-opacity="0.8"/>`,
+        `<rect x="88" y="40" width="26" height="2.6" rx="1.3" fill="${muted}" fill-opacity="0.45"/>`,
+        `<circle cx="127" cy="41.2" r="2.6" fill="${bad}"/>`,
+      ].join("");
+    }
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Citation Provenance section banner">`,
+      `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${gradTop}"/><stop offset="1" stop-color="${gradBot}"/></linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="143" height="55" rx="9" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      body,
+      `</svg>`,
+    ].join("");
+  }
+
+  // ── Tag Precedence & Shield Merging ───────────────────────────────────────
+
+  function buildAuditStatusTags(audit, shield, core, dateStr) {
+    const fm = core && typeof core.buildAuditFrontmatterSummary === "function"
+      ? core.buildAuditFrontmatterSummary(audit, shield, dateStr)
+      : (() => {
+          const s = (audit && audit.summary) || {};
+          const sh = (shield && shield.summary) || {};
+          let tct_audit = "pass";
+          if ((sh.retracted || 0) > 0) tct_audit = "retracted";
+          else if ((sh.concern || 0) + (sh.erratum || 0) > 0) tct_audit = "concern";
+          else if ((sh.preprintSuperseded || 0) > 0) tct_audit = "preprint-upgraded";
+          else if ((s.unverified || 0) > 0 || (s.wrongPage || 0) > 0 || (s.missingReferences || 0) > 0) tct_audit = "warn";
+          return {
+            tct_audit,
+            tct_audit_score: typeof s.score === "number" ? Math.max(0, Math.min(100, Math.round(s.score))) : 100,
+            tct_audit_date: dateStr || new Date().toISOString().slice(0, 10),
+          };
+        })();
+    const status = STATUS_TAGS[fm.tct_audit] ? fm.tct_audit : "pass";
+    return {
+      status,
+      provenanceTag: PROVENANCE_TAG,
+      statusTag: STATUS_TAGS[status],
+      tags: [PROVENANCE_TAG, STATUS_TAGS[status]],
+      score: fm.tct_audit_score,
+      date: fm.tct_audit_date,
+      frontmatterSummary: fm,
+    };
+  }
+
+  function mergeShieldResults(localShield, networkShield) {
+    const byKey = new Map();
+    const ingest = (sh) => {
+      if (!sh || !Array.isArray(sh.results)) return;
+      for (const r of sh.results) {
+        if (!r) continue;
+        const key = String(r.doi || r.itemKey || r.key || "").trim().toLowerCase();
+        if (!key) continue;
+        if (!byKey.has(key)) {
+          byKey.set(key, Object.assign({}, r, { flags: Array.isArray(r.flags) ? r.flags.slice() : [], sources: Object.assign({}, r.sources || {}) }));
+        } else {
+          const prev = byKey.get(key);
+          const prevRank = STATUS_RANK[prev.status] || 0;
+          const nextRank = STATUS_RANK[r.status] || 0;
+          const mergedFlags = prev.flags.concat(Array.isArray(r.flags) ? r.flags : []);
+          const mergedSources = Object.assign({}, prev.sources, r.sources || {});
+          const mergedLines = Array.from(new Set((prev.lines || []).concat(r.lines || [])));
+          const winner = nextRank > prevRank ? r : prev;
+          byKey.set(key, Object.assign({}, prev, r, winner, {
+            title: prev.title || r.title || null,
+            doi: prev.doi || r.doi || null,
+            itemKey: prev.itemKey || r.itemKey || null,
+            flags: mergedFlags,
+            sources: mergedSources,
+            lines: mergedLines,
+            preprintServer: winner.preprintServer || prev.preprintServer || r.preprintServer || null,
+          }));
+        }
+      }
+    };
+    ingest(localShield);
+    ingest(networkShield);
+    if (!byKey.size) return null;
+    const results = [...byKey.values()];
+    const count = (st) => results.filter((r) => r.status === st).length;
+    return {
+      checkedAt: (networkShield && networkShield.checkedAt) || (localShield && localShield.checkedAt) || new Date().toISOString(),
+      results,
+      summary: {
+        checked: results.length,
+        retracted: count("retracted"),
+        concern: count("concern"),
+        erratum: count("erratum"),
+        preprintSuperseded: count("preprint-superseded"),
+        clean: count("clean"),
+        notFound: count("not-found"),
+        errors: count("error"),
+        localChecked: localShield && localShield.summary ? localShield.summary.localChecked || localShield.summary.checked || 0 : 0,
+      },
+    };
+  }
+
+  // ── ResearcherSuiteRegistry Self-Bootstrap (Compatible with Layers 2 & 3) ─
+
+  function ensureResearcherSuiteRegistry(hostObj, propName = "ResearcherSuiteRegistry") {
+    const host = hostObj && (typeof hostObj === "object" || typeof hostObj === "function") ? hostObj : {};
+    if (host[propName] && typeof host[propName].registerPlugin === "function") {
+      return host[propName];
+    }
+    const plugins = new Map();
+    const extraAssetFolders = new Map();
+    const listeners = new Set();
+    const notify = (event, detail) => {
+      for (const fn of [...listeners]) {
+        try {
+          fn(event, detail);
+        } catch (_) {}
+      }
+    };
+    const registry = {
+      version: "1.3",
+      registerPlugin(descriptor) {
+        if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
+          throw new Error("Suite plugin descriptor requires a non-empty id");
+        }
+        const id = String(descriptor.id).trim();
+        const entry = Object.assign({}, descriptor, {
+          id,
+          name: String(descriptor.name || id).trim(),
+          layer: Number.isFinite(Number(descriptor.layer)) ? Number(descriptor.layer) : 99,
+          version: String(descriptor.version || "").trim(),
+          registeredAt: new Date().toISOString(),
+        });
+        plugins.set(id, entry);
+        notify("register", entry);
+        return entry;
+      },
+      unregisterPlugin(id) {
+        const key = String(id || "").trim();
+        if (!plugins.has(key)) return false;
+        const prev = plugins.get(key);
+        plugins.delete(key);
+        notify("unregister", prev);
+        return true;
+      },
+      getPlugin(id) {
+        return plugins.get(String(id || "").trim()) || null;
+      },
+      listPlugins() {
+        return [...plugins.values()].sort((a, b) => a.layer - b.layer || a.name.localeCompare(b.name));
+      },
+      registerAssetFolder(folderPath, meta = {}) {
+        const clean = String(folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+        if (!clean) return false;
+        extraAssetFolders.set(clean.toLowerCase(), Object.assign({ path: clean }, meta || {}));
+        return true;
+      },
+      listAssetFolders() {
+        return [...extraAssetFolders.values()];
+      },
+      subscribe(fn) {
+        if (typeof fn !== "function") return () => {};
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      onChange(fn) {
+        return registry.subscribe(fn);
+      },
+    };
+    host[propName] = registry;
+    return registry;
+  }
+
+  // ── Certificate Generators (Zotero HTML Note + Standalone OLED HTML) ──────
+
+  function statusDotHex(categoryOrStatus) {
+    switch (categoryOrStatus) {
+      case "verified":
+      case "exact":
+      case "clean":
+      case "pass":
+        return "#34d399";
+      case "variance":
+      case "page":
+      case "wrong-page":
+      case "preprint-superseded":
+      case "preprint-upgraded":
+      case "warn":
+        return "#fbbf24";
+      case "retraction":
+      case "retracted":
+      case "unverified":
+      case "concern":
+      case "erratum":
+        return "#f87171";
+      case "missing":
+      case "orphan":
+      case "uncited":
+      case "missing-reference":
+      case "orphan-reference":
+        return "#a78bfa";
+      default:
+        return "#94a3b8";
+    }
+  }
+
+  function buildZoteroCertificateNoteHtml(bundle, meta = {}, core) {
+    const audit = bundle && bundle.audit;
+    const shield = (bundle && bundle.shield) || null;
+    const summary = (audit && audit.summary) || {};
+    const rows = core && audit ? core.collectFindings(audit, shield) : [];
+    const tagInfo = buildAuditStatusTags(audit, shield, core, meta.date);
+    const title = meta.title || (bundle && bundle.label) || "Audited Draft";
+    const ver = meta.version || DEFAULT_VERSION;
+    const scoreHex = summary.score >= 90 ? "#34d399" : summary.score >= 60 ? "#fbbf24" : "#f87171";
+    const dot = (hex) => `<span style="color:${hex};">&#9679;</span>`;
+
+    const parts = [];
+    parts.push(`<div data-zcp-certificate="1" data-zcp-status="${escapeAttr(tagInfo.status)}" data-zcp-score="${escapeAttr(tagInfo.score)}">`);
+    parts.push(`<h1>Academic Integrity &amp; Provenance Audit Certificate</h1>`);
+    parts.push(`<p><strong>Document:</strong> ${escapeHtml(title)}<br/>`);
+    parts.push(`<strong>Audit Date:</strong> ${escapeHtml(tagInfo.date)}<br/>`);
+    parts.push(`<strong>Status:</strong> ${dot(statusDotHex(tagInfo.status))} <strong>${escapeHtml(tagInfo.status.toUpperCase())}</strong> (${escapeHtml(tagInfo.statusTag)})<br/>`);
+    parts.push(`<strong>Integrity Score:</strong> <span style="color:${scoreHex};font-weight:700;">${escapeHtml(summary.score)}/100</span><br/>`);
+    parts.push(`<strong>Tool:</strong> Citation Provenance Auditor v${escapeHtml(ver)} (Layer 4)</p>`);
+
+    parts.push(`<h2>Summary</h2>`);
+    parts.push(`<ul>`);
+    parts.push(`<li>${dot("#34d399")} Exact verbatim matches: <strong>${summary.exact || 0}</strong></li>`);
+    parts.push(`<li>${dot("#fbbf24")} Punctuation/case variances: <strong>${summary.variance || 0}</strong></li>`);
+    parts.push(`<li>${dot("#f59e0b")} Wrong page numbers: <strong>${summary.wrongPage || 0}</strong></li>`);
+    parts.push(`<li>${dot("#f87171")} Unverified quotes: <strong>${summary.unverified || 0}</strong></li>`);
+    parts.push(`<li>${dot("#94a3b8")} Source text unavailable: <strong>${summary.sourceUnavailable || 0}</strong></li>`);
+    parts.push(`<li>${dot("#a78bfa")} Missing / orphan references: <strong>${summary.missingReferences || 0}</strong> / <strong>${summary.orphanReferences || 0}</strong></li>`);
+    if (shield && shield.summary) {
+      parts.push(`<li>${dot(shield.summary.retracted > 0 ? "#f87171" : "#34d399")} Integrity Shield (${shield.summary.checked} item(s)/DOI(s)): <strong>${shield.summary.retracted || 0}</strong> retracted, <strong>${(shield.summary.concern || 0) + (shield.summary.erratum || 0)}</strong> concern/erratum, <strong>${shield.summary.preprintSuperseded || 0}</strong> preprint upgrade(s)</li>`);
+    } else {
+      parts.push(`<li>${dot("#94a3b8")} Retraction check: not run</li>`);
+    }
+    parts.push(`</ul>`);
+
+    parts.push(`<h2>Findings</h2>`);
+    if (!rows.length) {
+      parts.push(`<p>No findings recorded.</p>`);
+    } else {
+      parts.push(`<table><thead><tr><th>Line</th><th>Finding</th><th>Citation</th><th>Page</th><th>Detail</th></tr></thead><tbody>`);
+      for (const r of rows) {
+        const pageStr = r.foundPage || r.claimedPage || "";
+        const detHtml = hasInlineDiffTokens(r.detail) ? renderDiffHtml(r.detail) : escapeHtml(r.detail || "");
+        const link = r.zoteroPdfUri || r.zoteroUrl || "";
+        const citeHtml = link
+          ? `<a href="${escapeAttr(link)}">${escapeHtml(r.citation || r.title)}</a>`
+          : escapeHtml(r.citation || "");
+        parts.push(
+          `<tr><td>${r.line || ""}</td><td>${dot(statusDotHex(r.category))} ${escapeHtml(r.title)}</td><td>${citeHtml}</td><td>${escapeHtml(pageStr)}</td><td>${detHtml}</td></tr>`
+        );
+      }
+      parts.push(`</tbody></table>`);
+    }
+    parts.push(`<p><em>Automated provenance aid using normalized ligature, hyphenation, dash, quote, and whitespace folding. Verify OCR artifacts and highlight-only partial sources manually.</em></p>`);
+    parts.push(`</div>`);
+    return parts.join("\n");
+  }
+
+  function buildStandaloneCertificateHtml(bundle, meta = {}, core) {
+    const audit = bundle && bundle.audit;
+    const shield = (bundle && bundle.shield) || null;
+    const summary = (audit && audit.summary) || {};
+    const rows = core && audit ? core.collectFindings(audit, shield) : [];
+    const shieldRows = (shield && Array.isArray(shield.results) && shield.results) || [];
+    const tagInfo = buildAuditStatusTags(audit, shield, core, meta.date);
+    const title = meta.title || (bundle && bundle.label) || "Audited Draft";
+    const ver = meta.version || DEFAULT_VERSION;
+    const score = typeof summary.score === "number" ? summary.score : 100;
+    const circ = 2 * Math.PI * 18;
+    const ringColor = score >= 90 ? "#34d399" : score >= 60 ? "#fbbf24" : "#f87171";
+
+    const pillClass = (cat) => {
+      if (cat === "verified" || cat === "exact" || cat === "clean") return "pill is-ok";
+      if (cat === "variance" || cat === "page" || cat === "wrong-page" || cat === "preprint-superseded") return "pill is-outdated";
+      if (cat === "retraction" || cat === "retracted" || cat === "unverified" || cat === "concern") return "pill is-retracted";
+      if (cat === "missing" || cat === "orphan" || cat === "uncited") return "pill is-missing";
+      return "pill is-muted";
+    };
+
+    const findingTrs = rows.length
+      ? rows
+          .map((r) => {
+            const detHtml = hasInlineDiffTokens(r.detail) ? renderDiffHtml(r.detail) : escapeHtml(r.detail || "");
+            const pdfHref = r.zoteroPdfUri || r.zoteroUrl || "";
+            const citeCell = pdfHref
+              ? `<a href="${escapeAttr(pdfHref)}">${escapeHtml(r.citation || "Open PDF")}</a>`
+              : escapeHtml(r.citation || "");
+            const quoteSnippet = r.text ? `<div class="quote">${escapeHtml(r.text.length > 180 ? r.text.slice(0, 177) + "..." : r.text)}</div>` : "";
+            return `<tr>
+              <td class="mono">${r.line || ""}</td>
+              <td><span class="${pillClass(r.category)}"><span class="dot" style="background:${statusDotHex(r.category)};"></span>${escapeHtml(r.title)}</span></td>
+              <td>${citeCell}</td>
+              <td class="mono">${escapeHtml(r.claimedPage || "-")} / ${escapeHtml(r.foundPage || "-")}</td>
+              <td>${detHtml}${quoteSnippet}</td>
+            </tr>`;
+          })
+          .join("\n")
+      : `<tr><td colspan="5" class="muted">No findings recorded.</td></tr>`;
+
+    const shieldTrs = shieldRows.length
+      ? shieldRows
+          .map((s) => {
+            const top = s.flags && s.flags[0];
+            const detail = top
+              ? top.publishedDoi
+                ? `Published as ${top.publishedDoi}`
+                : top.noticeDoi
+                ? `Notice ${top.noticeDoi}${top.date ? " (" + top.date + ")" : ""}`
+                : top.detail || ""
+              : s.label || "";
+            const srcStr = Object.entries(s.sources || {})
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(" · ");
+            return `<tr>
+              <td class="mono">${escapeHtml(s.doi || s.itemKey || "-")}</td>
+              <td><span class="${pillClass(s.status)}"><span class="dot" style="background:${statusDotHex(s.status)};"></span>${escapeHtml(s.status)}</span></td>
+              <td>${escapeHtml(s.title || "")}</td>
+              <td>${escapeHtml(detail)}</td>
+              <td class="muted">${escapeHtml(srcStr)}</td>
+            </tr>`;
+          })
+          .join("\n")
+      : `<tr><td colspan="5" class="muted">Retraction &amp; preprint shield not run yet.</td></tr>`;
+
+    return `<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Citation Provenance Certificate — ${escapeHtml(title)}</title>
+<style>
+  :root, [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #05070a;
+    --surface: #0b101b;
+    --surface-2: #111827;
+    --border: #24324a;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #fbbf24;
+    --ok: #34d399;
+    --ok-bg: rgba(16, 185, 129, 0.14);
+    --ok-bd: rgba(52, 211, 153, 0.42);
+    --warn: #fbbf24;
+    --warn-bg: rgba(245, 158, 11, 0.15);
+    --warn-bd: rgba(251, 191, 36, 0.45);
+    --bad: #f87171;
+    --bad-bg: rgba(239, 68, 68, 0.16);
+    --bad-bd: rgba(248, 113, 113, 0.5);
+    --vio: #a78bfa;
+  }
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #b45309;
+    --ok: #047857;
+    --ok-bg: rgba(16, 185, 129, 0.12);
+    --ok-bd: rgba(5, 150, 105, 0.4);
+    --warn: #b45309;
+    --warn-bg: rgba(245, 158, 11, 0.14);
+    --warn-bd: rgba(180, 83, 9, 0.42);
+    --bad: #b91c1c;
+    --bad-bg: rgba(220, 38, 38, 0.12);
+    --bad-bd: rgba(185, 28, 28, 0.4);
+    --vio: #6d28d9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13px; line-height: 1.48; }
+  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  h1 { margin: 0; font-size: 1.22rem; font-weight: 700; }
+  h2 { margin: 0 0 8px 0; font-size: 0.98rem; font-weight: 700; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .controls { display: flex; gap: 8px; }
+  button { appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .hero { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+  .ring { position: relative; width: 68px; height: 68px; flex: 0 0 68px; }
+  .ring svg { width: 100%; height: 100%; display: block; }
+  .ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; flex: 1 1 auto; }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; }
+  .kpi-val { font-size: 1.15rem; font-weight: 700; }
+  .kpi-lbl { font-size: 11px; color: var(--muted); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
+  th { text-align: left; padding: 9px 10px; background: var(--surface-2); color: var(--muted); border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  a { color: var(--accent); border-bottom: 1px dotted var(--accent); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .muted { color: var(--muted); }
+  .quote { margin-top: 4px; color: var(--muted); font-style: italic; font-size: 11.5px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); white-space: nowrap; }
+  .pill.is-ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-bd); }
+  .pill.is-outdated { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-bd); }
+  .pill.is-retracted { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-bd); }
+  .pill.is-missing { background: transparent; color: var(--vio); border-style: dashed; border-color: var(--vio); }
+  .pill.is-muted { background: var(--surface-2); color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex: 0 0 7px; }
+  @media print {
+    :root, [data-theme="dark"] {
+      color-scheme: light;
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #92400e;
+    }
+    body { padding: 0; background: #ffffff; color: #0f172a; }
+    .controls { display: none; }
+    .card, header { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      ${renderProvenanceLogoBentoSvg("dark")}
+      <div>
+        <h1>Academic Integrity &amp; Provenance Certificate</h1>
+        <div class="sub">${escapeHtml(title)} · ${escapeHtml(tagInfo.date)} · ${escapeHtml(tagInfo.statusTag)} · Citation Provenance Auditor v${escapeHtml(ver)}</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="theme-toggle" type="button">Light Paper</button>
+      <button id="print-btn" type="button">Print / PDF</button>
+    </div>
+  </header>
+
+  <section class="card hero">
+    <div class="ring">
+      <svg viewBox="0 0 44 44" aria-label="Integrity score">
+        <circle cx="22" cy="22" r="18" fill="none" stroke="var(--border)" stroke-width="4"/>
+        <circle cx="22" cy="22" r="18" fill="none" stroke="${ringColor}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${((circ * score) / 100).toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 22 22)"/>
+      </svg>
+      <div class="ring-num">${escapeHtml(score)}</div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-val" style="color:var(--ok);">${summary.exact || 0}</div><div class="kpi-lbl">Exact Matches</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--warn);">${summary.variance || 0}</div><div class="kpi-lbl">Variances</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--warn);">${summary.wrongPage || 0}</div><div class="kpi-lbl">Wrong Page</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--bad);">${summary.unverified || 0}</div><div class="kpi-lbl">Unverified</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--vio);">${summary.missingReferences || 0}</div><div class="kpi-lbl">Missing Refs</div></div>
+      <div class="kpi"><div class="kpi-val" style="color:var(--muted);">${summary.sourceUnavailable || 0}</div><div class="kpi-lbl">Unavailable</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Verification Findings (${rows.length})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Line</th><th>Status</th><th>Citation</th><th>Cited / Found</th><th>Detail</th></tr></thead>
+        <tbody>${findingTrs}</tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Retractions &amp; Preprint Shield (${shieldRows.length})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>DOI / Item</th><th>Status</th><th>Title</th><th>Notice / Upgrade</th><th>Sources</th></tr></thead>
+        <tbody>${shieldTrs}</tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="sub">Generated strictly offline from local Zotero provenance data (zero external CDNs, fonts, or scripts). Automated verification is an aid and does not replace scholarly review.</footer>
+</div>
+<script>
+(function () {
+  var html = document.documentElement;
+  var toggle = document.getElementById("theme-toggle");
+  var printBtn = document.getElementById("print-btn");
+  if (toggle) {
+    toggle.addEventListener("click", function () {
+      var next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      html.setAttribute("data-theme", next);
+      toggle.textContent = next === "dark" ? "Light Paper" : "Dark OLED";
+    });
+  }
+  if (printBtn) {
+    printBtn.addEventListener("click", function () { window.print(); });
+  }
+})();
+</script>
+</body>
+</html>
+`;
+  }
+
+  // ── Adapter Factory (Testable in Node & Used by Zotero Runtime) ──────────
+
+  function createProvenanceAdapter(deps = {}) {
+    const zotero = deps.Zotero;
+    const services = deps.Services;
+    const components = deps.Components;
+    const ioUtils = deps.IOUtils;
+    const core = deps.core || CitationProvenanceCore;
+    const runtimeRootURI = deps.rootURI || "";
+    const runtimeAddonID = deps.addonID || DEFAULT_ADDON_ID;
+    const runtimeVersion = deps.addonVersion || DEFAULT_VERSION;
+    const nowFn = typeof deps.nowFn === "function" ? deps.nowFn : () => Date.now();
+    const customReadPdfTextLayer = typeof deps.readPdfTextLayer === "function" ? deps.readPdfTextLayer : null;
+    const customConfirmDialog = typeof deps.openConfirmDialog === "function" ? deps.openConfirmDialog : null;
+    const customHttpRequest = typeof deps.httpRequestFn === "function" ? deps.httpRequestFn : null;
+
+    let alive = false;
+    let prefPaneID = null;
+    let itemPaneSectionID = null;
+    let auditWin = null;
+    const registeredMenuIds = [];
+    const menuListeners = [];
+    const libraryIndexes = new Map();
+    const sourceCache = new Map(); // 24-entry LRU keyed by libraryID:attachmentKey:mtime
+    const shieldCache = new Map(); // DOI -> core checkDoi result (session)
+    const localRetractionCache = new Map(); // doi | itemKey | item:ID -> shield entry
+    const auditHistory = new Map(); // key/path -> { audit, shield, summary, frontmatterSummary, timestamp, label, rows }
+    let lastAuditState = {
+      key: null,
+      label: null,
+      audit: null,
+      shield: null,
+      rows: [],
+      doiEntries: [],
+      isFolder: false,
+      libraryID: null,
+      contextItemIDs: [],
+    };
+    const stateListeners = new Set();
+
+    function log(msg) {
+      try {
+        zotero?.debug?.(`[Citation Provenance] ${msg}`);
+      } catch (_) {}
+    }
+
+    function logError(err) {
+      try {
+        zotero?.logError?.(err);
+      } catch (_) {}
+    }
+
+    function isDeadWin(win) {
+      try {
+        return !win || win.closed || (components?.utils?.isDeadWrapper && components.utils.isDeadWrapper(win));
+      } catch (_) {
+        return true;
+      }
+    }
+
+    function getPref(key, fallback) {
+      try {
+        if (zotero?.Prefs?.get) {
+          const v = zotero.Prefs.get(PREF_PREFIX + key, true);
+          return v === undefined ? fallback : v;
+        }
+      } catch (_) {}
+      return fallback;
+    }
+
+    function setPref(key, val) {
+      try {
+        zotero?.Prefs?.set?.(PREF_PREFIX + key, val, true);
+      } catch (_) {}
+    }
+
+    function notifyState(reason = "updated") {
+      for (const fn of [...stateListeners]) {
+        try {
+          fn(reason, lastAuditState);
+        } catch (_) {}
+      }
+    }
+
+    function onStateChange(fn) {
+      if (typeof fn !== "function") return () => {};
+      stateListeners.add(fn);
+      return () => stateListeners.delete(fn);
+    }
+
+    function getActiveLibraryID() {
+      try {
+        const win = zotero?.getMainWindow?.();
+        const lib = win?.ZoteroPane?.getSelectedLibraryID?.();
+        if (lib != null) return Number(lib);
+      } catch (_) {}
+      return Number(zotero?.Libraries?.userLibraryID || 1);
+    }
+
+    function showToast(headline, lines = [], closeMs = 4200) {
+      try {
+        if (zotero?.ProgressWindow) {
+          const pw = new zotero.ProgressWindow({ closeOnClick: true });
+          pw.changeHeadline(String(headline || "Citation Provenance Auditor"));
+          if (lines.length) {
+            const ip = new pw.ItemProgress("chrome://zotero/skin/tick.png", lines.join(" · "));
+            ip.setProgress(100);
+          }
+          pw.show();
+          pw.startCloseTimer(closeMs);
+          return;
+        }
+      } catch (_) {}
+      log(`${headline}: ${lines.join(" | ")}`);
+    }
+
+    // ── 24-Entry LRU Source Cache ────────────────────────────────────────────
+
+    function sourceCacheKey(libraryID, attachmentKey, mtime) {
+      return `${Number(libraryID || 0)}:${String(attachmentKey || "").toUpperCase()}:${String(mtime == null ? 0 : mtime)}`;
+    }
+
+    function cacheGet(key) {
+      if (!key || !sourceCache.has(key)) return undefined;
+      const val = sourceCache.get(key);
+      sourceCache.delete(key);
+      sourceCache.set(key, val);
+      return val;
+    }
+
+    function cacheSet(key, val) {
+      if (!key) return;
+      if (sourceCache.has(key)) sourceCache.delete(key);
+      sourceCache.set(key, val);
+      while (sourceCache.size > MAX_SOURCE_CACHE) {
+        const oldest = sourceCache.keys().next().value;
+        sourceCache.delete(oldest);
+      }
+    }
+
+    function clearCaches() {
+      sourceCache.clear();
+      shieldCache.clear();
+      localRetractionCache.clear();
+      libraryIndexes.clear();
+      notifyState("cache-cleared");
+    }
+
+    async function getAttachmentMtime(att) {
+      if (!att) return 0;
+      if (att.mtime != null) return String(att.mtime);
+      if (att.dateModified) return String(att.dateModified);
+      const dm = safeGetField(att, "dateModified");
+      if (dm) return dm;
+      try {
+        if (typeof att.getFilePathAsync === "function" && ioUtils && typeof ioUtils.stat === "function") {
+          const path = await att.getFilePathAsync();
+          if (path) {
+            const st = await ioUtils.stat(path);
+            if (st && st.lastModified != null) return String(st.lastModified);
+          }
+        }
+      } catch (_) {}
+      return "0";
+    }
+
+    // ── In-Memory Item Index & Citation Resolution ───────────────────────────
+
+    async function getItemById(id) {
+      if (id == null || !zotero?.Items) return null;
+      if (typeof zotero.Items.getAsync === "function") {
+        const res = await zotero.Items.getAsync(id);
+        return Array.isArray(res) ? res[0] || null : res || null;
+      }
+      if (typeof zotero.Items.get === "function") {
+        return zotero.Items.get(id) || null;
+      }
+      return null;
+    }
+
+    async function getItemsByIds(ids) {
+      const list = (Array.isArray(ids) ? ids : []).filter((x) => x != null);
+      if (!list.length || !zotero?.Items) return [];
+      if (typeof zotero.Items.getAsync === "function") {
+        const res = await zotero.Items.getAsync(list);
+        return Array.isArray(res) ? res.filter(Boolean) : [];
+      }
+      if (typeof zotero.Items.get === "function") {
+        return list.map((id) => zotero.Items.get(id)).filter(Boolean);
+      }
+      return [];
+    }
+
+    async function resolvePdfAttachment(item) {
+      if (!item) return null;
+      if (isPdfAttachmentItem(item)) return item;
+      const attIds = typeof item.getAttachments === "function" ? item.getAttachments() || [] : [];
+      if (!attIds.length) return null;
+      const kids = attIds.every((x) => typeof x === "object" && x) ? attIds : await getItemsByIds(attIds);
+      return kids.find((k) => k && !k.deleted && isPdfAttachmentItem(k)) || null;
+    }
+
+    async function buildLibraryIndex(libraryID) {
+      const lid = Number(libraryID || zotero?.Libraries?.userLibraryID || 1);
+      if (libraryIndexes.has(lid)) return libraryIndexes.get(lid);
+      const byKey = new Map();
+      const byCitekey = new Map();
+      const byDoi = new Map();
+      const byAuthorYear = new Map();
+      const regularItems = [];
+
+      let items = [];
+      try {
+        if (zotero?.Items && typeof zotero.Items.getAll === "function") {
+          items = (await zotero.Items.getAll(lid, false, false)) || [];
+        } else if (zotero?.Items && typeof zotero.Items.getTopLevel === "function") {
+          items = (await zotero.Items.getTopLevel(lid)) || [];
+        }
+      } catch (e) {
+        logError(e);
+      }
+
+      const indexSingle = (it) => {
+        if (!it || it.deleted) return;
+        const type = getItemTypeName(it, zotero);
+        if (type === "annotation") return;
+        if (it.key) byKey.set(String(it.key).toUpperCase(), it);
+        if (type === "attachment" || type === "note") return;
+        regularItems.push(it);
+        const ck = extractItemCitekey(it, zotero);
+        if (ck) byCitekey.set(ck.toLowerCase(), it);
+        const doi = extractItemDoi(it, core);
+        if (doi) byDoi.set(doi, it);
+        const creators = extractItemCreators(it);
+        const first = creators[0];
+        const firstSurname = first ? first.lastName || first.name || "" : "";
+        const sk = firstSurname ? core.authorMatchKey(firstSurname) : "";
+        const y4 = extractItemYear4(it);
+        if (sk && y4) {
+          const ayKey = `${sk}|${y4}`;
+          if (!byAuthorYear.has(ayKey)) byAuthorYear.set(ayKey, []);
+          byAuthorYear.get(ayKey).push(it);
+        }
+      };
+
+      for (const it of items) {
+        indexSingle(it);
+        if (it && typeof it.getAttachments === "function") {
+          try {
+            const attIds = it.getAttachments() || [];
+            if (attIds.length) {
+              const atts = attIds.every((x) => typeof x === "object" && x) ? attIds : await getItemsByIds(attIds);
+              for (const att of atts) {
+                if (att && !att.deleted && att.key) {
+                  byKey.set(String(att.key).toUpperCase(), att);
+                }
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      const idx = { libraryID: lid, byKey, byCitekey, byDoi, byAuthorYear, regularItems };
+      libraryIndexes.set(lid, idx);
+      return idx;
+    }
+
+    async function candidateLibraryIds(contextLibraryID, explicitGroupId, crossLibraryFallback) {
+      const ids = [];
+      const push = (id) => {
+        const n = Number(id);
+        if (Number.isFinite(n) && n > 0 && !ids.includes(n)) ids.push(n);
+      };
+      if (explicitGroupId != null && String(explicitGroupId).trim() !== "") {
+        const gidLib = resolveGroupLibraryID(explicitGroupId, zotero);
+        if (gidLib != null) {
+          push(gidLib);
+          return ids; // Explicit group URI strictly scopes to that group library.
+        }
+      }
+      if (contextLibraryID != null) push(contextLibraryID);
+      else push(zotero?.Libraries?.userLibraryID || 1);
+      if (crossLibraryFallback) {
+        try {
+          if (zotero?.Libraries && typeof zotero.Libraries.getAll === "function") {
+            for (const lib of zotero.Libraries.getAll() || []) {
+              if (lib) push(lib.libraryID != null ? lib.libraryID : lib.id);
+            }
+          }
+        } catch (_) {}
+      }
+      return ids;
+    }
+
+    async function wrapResolvedItem(rawItem) {
+      if (!rawItem) return null;
+      const type = getItemTypeName(rawItem, zotero);
+      let parentItem = rawItem;
+      let attachment = null;
+      if (type === "attachment") {
+        attachment = isPdfAttachmentItem(rawItem) ? rawItem : null;
+        if (rawItem.parentItemID != null) {
+          const p = await getItemById(rawItem.parentItemID);
+          if (p) parentItem = p;
+        }
+      } else {
+        attachment = await resolvePdfAttachment(rawItem);
+      }
+      const libID = Number(
+        (attachment && attachment.libraryID) || (parentItem && parentItem.libraryID) || zotero?.Libraries?.userLibraryID || 1
+      );
+      const libDesc = resolveLibraryDescriptor(libID, zotero);
+      const doi = extractItemDoi(parentItem, core) || null;
+      const title = extractItemTitle(parentItem);
+      return {
+        parentItem,
+        attachment,
+        libraryID: libID,
+        groupID: libDesc.groupID,
+        libPath: libDesc.libPath,
+        title,
+        doi,
+        zoteroPdfUri: attachment ? buildZoteroPdfUri(libDesc, attachment.key, null) : null,
+        zoteroSelectUri: buildZoteroSelectUri(libDesc, parentItem.key),
+      };
+    }
+
+    async function resolveCitationToZoteroItem(citation, contextLibraryID, opts = {}) {
+      if (!citation) return null;
+      const allowCross = opts.crossLibraryFallback != null
+        ? Boolean(opts.crossLibraryFallback)
+        : Boolean(getPref("crossLibraryFallback", true));
+      const libIds = await candidateLibraryIds(contextLibraryID, citation.groupId, allowCross);
+
+      for (const lid of libIds) {
+        const idx = await buildLibraryIndex(lid);
+        // 1. Direct zotero:// item key (honors group library scoping)
+        if (citation.itemKey) {
+          const hit = idx.byKey.get(String(citation.itemKey).toUpperCase());
+          if (hit) return wrapResolvedItem(hit);
+        }
+        // 2. Citekey (native field, BBT KeyManager, or Extra)
+        if (citation.citekey) {
+          const hit = idx.byCitekey.get(String(citation.citekey).toLowerCase());
+          if (hit) return wrapResolvedItem(hit);
+        }
+        // 3. Surname + Year
+        if (citation.surname && citation.year) {
+          const sk = core.authorMatchKey(citation.surname);
+          const y4 = String(citation.year).slice(0, 4);
+          if (sk && /^\d{4}$/.test(y4)) {
+            const list = idx.byAuthorYear.get(`${sk}|${y4}`) || [];
+            if (list.length === 1) return wrapResolvedItem(list[0]);
+            if (list.length > 1) {
+              const serialized = list.map((it) => ({
+                item: it,
+                data: {
+                  key: it.key,
+                  date: safeGetField(it, "date"),
+                  creators: extractItemCreators(it),
+                  citationKey: extractItemCitekey(it, zotero),
+                  extra: safeGetField(it, "extra"),
+                },
+              }));
+              const matched = core.matchZoteroItem(serialized.map((s) => s.data), citation);
+              if (matched) {
+                const picked = serialized.find((s) => s.data.key === matched.key);
+                if (picked) return wrapResolvedItem(picked.item);
+              }
+              return wrapResolvedItem(list[0]);
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // ── 3-Tier Source Text Resolution Cascade ────────────────────────────────
+
+    async function extractPdfViaSandbox(contentWin) {
+      if (!components?.utils?.Sandbox || !components?.utils?.evalInSandbox) {
+        throw new Error("Sandbox unavailable");
+      }
+      const sb = components.utils.Sandbox(contentWin, {
+        sandboxPrototype: contentWin,
+        wantXrays: false,
+        sandboxName: "zcp-pdf-extract",
+      });
+      try {
+        const src = `(async function () {
+          const doc = PDFViewerApplication.pdfDocument;
+          let labels = null;
+          try { labels = await doc.getPageLabels(); } catch (e) {}
+          const pages = [];
+          for (let i = 0; i < doc.numPages; i++) {
+            const page = await doc.getPage(i + 1);
+            const tc = await page.getTextContent();
+            pages.push((tc.items || []).map((it) => ({
+              str: String(it.str || ""),
+              hasEOL: Boolean(it.hasEOL)
+            })));
+          }
+          return JSON.stringify({
+            labels: labels ? Array.from(labels, (l) => (l == null ? "" : String(l))) : null,
+            pages
+          });
+        })`;
+        const fn = components.utils.evalInSandbox(src, sb);
+        const parsed = JSON.parse(await fn());
+        return { itemsPerPage: parsed.pages || [], pageLabels: parsed.labels || null };
+      } finally {
+        try {
+          components.utils.nukeSandbox(sb);
+        } catch (_) {}
+      }
+    }
+
+    async function waitUntil(pred, timeoutMs = 15000, stepMs = 80) {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        try {
+          const v = pred();
+          if (v) return v;
+        } catch (_) {}
+        await new Promise((r) => {
+          const w = zotero?.getMainWindow?.();
+          if (w && typeof w.setTimeout === "function") w.setTimeout(r, stepMs);
+          else setTimeout(r, stepMs);
+        });
+      }
+      return null;
+    }
+
+    async function readPdfTextLayerFromReader(att) {
+      if (customReadPdfTextLayer) {
+        return customReadPdfTextLayer(att);
+      }
+      if (!zotero?.Reader) return null;
+      const mainWin = zotero.getMainWindow?.();
+      const prevTabID = mainWin?.Zotero_Tabs?.selectedID || null;
+      let reader = (zotero.Reader._readers || []).find((r) => r.itemID === att.id && !r._isTabClosed) || null;
+      let openedByUs = false;
+      if (!reader) {
+        if (!getPref("openPdfForExtraction", true) || typeof zotero.Reader.open !== "function") {
+          return null;
+        }
+        openedByUs = true;
+        const opened = await zotero.Reader.open(att.id, null, { openInBackground: false });
+        reader =
+          opened ||
+          (await waitUntil(() => (zotero.Reader._readers || []).find((r) => r.itemID === att.id && !r._isTabClosed), 15000, 100));
+      }
+      if (!reader) return null;
+      try {
+        if (reader._iframe) {
+          try {
+            reader._iframe.docShellIsActive = true;
+          } catch (_) {}
+        }
+        await waitUntil(() => reader._internalReader?._primaryView?.initializedPromise, 15000, 100);
+        if (reader._internalReader?._primaryView?.initializedPromise) {
+          await reader._internalReader._primaryView.initializedPromise;
+        }
+        const pdfDoc = await waitUntil(() => {
+          const win = reader._internalReader?._primaryView?._iframeWindow;
+          return win?.wrappedJSObject?.PDFViewerApplication?.pdfDocument || win?.PDFViewerApplication?.pdfDocument || null;
+        }, 15000, 100);
+        const contentWin = reader._internalReader?._primaryView?._iframeWindow;
+        if (!pdfDoc) return null;
+
+        if (contentWin) {
+          try {
+            return await extractPdfViaSandbox(contentWin);
+          } catch (e) {
+            log(`Sandbox PDF extraction failed, using Xray fallback: ${e.message || e}`);
+          }
+        }
+
+        let pageLabels = null;
+        try {
+          if (typeof pdfDoc.getPageLabels === "function") {
+            const rawLabels = await pdfDoc.getPageLabels();
+            if (rawLabels && rawLabels.length) {
+              pageLabels = Array.from(rawLabels, (l) => (l == null ? "" : String(l)));
+            }
+          }
+        } catch (_) {
+          pageLabels = null;
+        }
+        const numPages = Number(pdfDoc.numPages) || 0;
+        const itemsPerPage = [];
+        for (let i = 0; i < numPages; i++) {
+          const page = await pdfDoc.getPage(i + 1);
+          const tc = await page.getTextContent();
+          itemsPerPage.push(
+            Array.from(tc?.items || [], (it) => ({ str: String(it.str || ""), hasEOL: Boolean(it.hasEOL) }))
+          );
+        }
+        return { itemsPerPage, pageLabels };
+      } finally {
+        if (openedByUs && getPref("closeReaderAfter", true) && reader?.tabID) {
+          try {
+            mainWin?.Zotero_Tabs?.close?.(reader.tabID);
+            if (prevTabID) mainWin?.Zotero_Tabs?.select?.(prevTabID);
+          } catch (_) {}
+        }
+      }
+    }
+
+    async function readFulltextFallback(att) {
+      if (!att || !zotero?.Fulltext) return null;
+      let content = "";
+      try {
+        if (typeof zotero.Fulltext.getItemCacheFile === "function") {
+          const cacheFile = zotero.Fulltext.getItemCacheFile(att);
+          if (cacheFile) {
+            if (zotero.File && typeof zotero.File.getContentsAsync === "function") {
+              content = String((await zotero.File.getContentsAsync(cacheFile)) || "");
+            } else if (ioUtils && typeof ioUtils.readUTF8 === "function") {
+              const p = typeof cacheFile === "string" ? cacheFile : cacheFile.path;
+              if (p) content = String((await ioUtils.readUTF8(p)) || "");
+            }
+          }
+        }
+      } catch (_) {}
+      if (!content && typeof zotero.Fulltext.getIndexedText === "function") {
+        try {
+          content = String((await zotero.Fulltext.getIndexedText(att)) || "");
+        } catch (_) {}
+      }
+      if (!content.trim()) return null;
+      const pages = content.includes("\f")
+        ? core.pagesFromPlainText(content)
+        : [{ index: 1, label: null, labelSource: "none", text: content }];
+      return { pages, kind: "zotero-fulltext", partial: false };
+    }
+
+    async function readAnnotationsFallback(resolved) {
+      const anns = [];
+      const collectFromAtt = (att) => {
+        if (!att || typeof att.getAnnotations !== "function") return;
+        try {
+          for (const a of att.getAnnotations() || []) {
+            if (!a || a.deleted) continue;
+            const text = a.annotationText || safeGetField(a, "text") || "";
+            if (text) {
+              anns.push({
+                text,
+                pageLabel: a.annotationPageLabel != null && a.annotationPageLabel !== "" ? String(a.annotationPageLabel) : null,
+              });
+            }
+          }
+        } catch (_) {}
+      };
+      if (resolved.attachment) collectFromAtt(resolved.attachment);
+      if (!anns.length && resolved.parentItem && typeof resolved.parentItem.getAttachments === "function") {
+        const ids = resolved.parentItem.getAttachments() || [];
+        const kids = ids.every((x) => typeof x === "object" && x) ? ids : await getItemsByIds(ids);
+        for (const k of kids) {
+          if (k && isPdfAttachmentItem(k)) collectFromAtt(k);
+        }
+      }
+      if (!anns.length) return null;
+      const pages = core.pagesFromAnnotations(anns);
+      return pages.length ? { pages, kind: "zotero-annotations", partial: true } : null;
+    }
+
+    async function resolveSourcePages(citation, contextLibraryID, metaMap) {
+      const resolved = await resolveCitationToZoteroItem(citation, contextLibraryID);
+      if (!resolved) return null;
+
+      const meta = {
+        parentItemID: resolved.parentItem?.id ?? null,
+        parentItemKey: resolved.parentItem?.key ?? null,
+        attachmentID: resolved.attachment?.id ?? null,
+        attachmentKey: resolved.attachment?.key ?? null,
+        libraryID: resolved.libraryID,
+        groupID: resolved.groupID,
+        libPath: resolved.libPath,
+        doi: resolved.doi,
+        title: resolved.title,
+        zoteroPdfUri: resolved.zoteroPdfUri,
+        zoteroSelectUri: resolved.zoteroSelectUri,
+      };
+      if (metaMap) {
+        const ck = citation.citekey ? "@" + citation.citekey : citation.itemKey ? "z:" + citation.itemKey : `${core.authorMatchKey(citation.surname)}|${citation.year}`;
+        metaMap.set(ck, meta);
+      }
+
+      const mtime = resolved.attachment ? await getAttachmentMtime(resolved.attachment) : "0";
+      const lruKey = resolved.attachment ? sourceCacheKey(resolved.libraryID, resolved.attachment.key, mtime) : null;
+      if (lruKey) {
+        const hit = cacheGet(lruKey);
+        if (hit) {
+          return Object.assign({}, hit, { title: resolved.title, zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri });
+        }
+      }
+
+      // Tier 1: PDF.js text layer (full printed-page fidelity)
+      if (resolved.attachment && getPref("usePdfTextLayer", true)) {
+        try {
+          const pdfData = await readPdfTextLayerFromReader(resolved.attachment);
+          if (pdfData && Array.isArray(pdfData.itemsPerPage) && pdfData.itemsPerPage.length) {
+            const pages = core.pagesFromTextItems(pdfData.itemsPerPage, pdfData.pageLabels);
+            const res = {
+              pages,
+              kind: "zotero-pdf",
+              partial: false,
+              title: resolved.title,
+              zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri,
+            };
+            if (lruKey) cacheSet(lruKey, { pages, kind: res.kind, partial: false });
+            return res;
+          }
+        } catch (e) {
+          log(`Tier 1 PDF.js extraction failed for ${resolved.attachment.key}: ${e.message || e}`);
+        }
+      }
+
+      // Tier 2: Zotero.Fulltext fallback
+      const collected = [];
+      if (resolved.attachment && getPref("useFulltextFallback", true)) {
+        const ft = await readFulltextFallback(resolved.attachment);
+        if (ft && ft.pages.length) {
+          const isPaged = ft.pages.some((p) => p.label !== null);
+          if (isPaged) {
+            if (lruKey) cacheSet(lruKey, ft);
+            return Object.assign({}, ft, { title: resolved.title, zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri });
+          }
+          collected.push(ft);
+        }
+      }
+
+      // Tier 3: Child annotations fallback (partial: true)
+      if (getPref("useAnnotationsFallback", true)) {
+        const ann = await readAnnotationsFallback(resolved);
+        if (ann && ann.pages.length) {
+          collected.push(ann);
+        }
+      }
+
+      if (!collected.length) return null;
+      if (collected.length === 1) {
+        const only = collected[0];
+        if (lruKey && !only.partial) cacheSet(lruKey, only);
+        return Object.assign({}, only, { title: resolved.title, zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri });
+      }
+      const mergedPages = [];
+      for (const c of collected) {
+        for (const p of c.pages) {
+          mergedPages.push(Object.assign({}, p, { index: mergedPages.length + 1 }));
+        }
+      }
+      return {
+        pages: mergedPages,
+        partial: collected.every((c) => c.partial),
+        kind: collected.map((c) => c.kind).join("+"),
+        title: resolved.title,
+        zoteroUrl: resolved.zoteroPdfUri || resolved.zoteroSelectUri,
+      };
+    }
+
+    function enrichFindingsWithMeta(rows, audit, metaMap) {
+      const resultsByLineText = new Map();
+      for (const r of (audit && audit.results) || []) {
+        const ck = r.citation.citekey
+          ? "@" + r.citation.citekey
+          : r.citation.itemKey
+          ? "z:" + r.citation.itemKey
+          : `${core.authorMatchKey(r.citation.surname)}|${r.citation.year}`;
+        const key = `${r.filePath || ""}|${r.quote.line}|${r.quote.text}`;
+        resultsByLineText.set(key, { r, ck });
+      }
+      return rows.map((row) => {
+        const hit = resultsByLineText.get(`${row.filePath || ""}|${row.line}|${row.text}`);
+        if (!hit) return Object.assign({}, row, { attachmentID: null, parentItemID: null, pageIndex: null, pdfPage: null, zoteroPdfUri: row.zoteroUrl || null, zoteroSelectUri: null, sourceSnippet: null });
+        const meta = metaMap.get(hit.ck) || null;
+        const v = hit.r.verification || {};
+        const pdfPage = v.pdfPage || v.pageIndex || null;
+        const pageIndex = pdfPage != null && Number(pdfPage) >= 1 ? Number(pdfPage) - 1 : null;
+        const libDesc = meta ? { libPath: meta.libPath } : { libPath: "library" };
+        const zoteroPdfUri = meta && meta.attachmentKey
+          ? buildZoteroPdfUri(libDesc, meta.attachmentKey, pdfPage)
+          : row.zoteroUrl || null;
+        return Object.assign({}, row, {
+          attachmentID: meta ? meta.attachmentID : null,
+          attachmentKey: meta ? meta.attachmentKey : null,
+          parentItemID: meta ? meta.parentItemID : null,
+          parentItemKey: meta ? meta.parentItemKey : null,
+          libraryID: meta ? meta.libraryID : null,
+          groupID: meta ? meta.groupID : null,
+          doi: meta ? meta.doi : null,
+          pdfPage: pdfPage != null ? Number(pdfPage) : null,
+          pageIndex,
+          zoteroPdfUri,
+          zoteroSelectUri: meta ? meta.zoteroSelectUri : null,
+          sourceSnippet: v.sourceSnippet || null,
+        });
+      });
+    }
+
+    // ── Integrity Shield: Offline Zotero.Retractions + Opt-In Network ────────
+
+    async function checkLocalRetractionsForItems(items = []) {
+      if (!getPref("useLocalRetractions", true)) return null;
+      const results = [];
+      const retractedIds = new Set();
+
+      if (zotero?.Retractions && typeof zotero.Retractions.getRetractedItems === "function") {
+        const libs = new Set(items.map((it) => it && it.libraryID).filter((x) => x != null));
+        if (!libs.size) libs.add(getActiveLibraryID());
+        for (const lid of libs) {
+          try {
+            const list = await zotero.Retractions.getRetractedItems(lid);
+            for (const x of list || []) {
+              const id = typeof x === "object" && x ? x.id || x.itemID : x;
+              if (id != null) retractedIds.add(Number(id));
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (zotero?.DB && typeof zotero.DB.queryAsync === "function" && items.length) {
+        const ids = items.map((it) => it && it.id).filter((x) => x != null);
+        if (ids.length) {
+          try {
+            const placeholders = ids.map(() => "?").join(",");
+            const rows = await zotero.DB.queryAsync(
+              `SELECT itemID, flag FROM retractedItems WHERE itemID IN (${placeholders})`,
+              ids
+            );
+            for (const row of rows || []) {
+              if (row && (row.flag === 1 || row.flag === 2 || row.flag == null)) {
+                retractedIds.add(Number(row.itemID));
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      for (const it of items) {
+        if (!it || it.deleted) continue;
+        let isRet = retractedIds.has(Number(it.id));
+        let data = null;
+        if (!isRet && zotero?.Retractions && typeof zotero.Retractions.isRetracted === "function") {
+          try {
+            isRet = Boolean(await zotero.Retractions.isRetracted(it));
+          } catch (_) {}
+        }
+        if (!isRet && typeof it.isRetracted === "function") {
+          try {
+            isRet = Boolean(it.isRetracted());
+          } catch (_) {}
+        }
+        if (!isRet) continue;
+        try {
+          if (zotero?.Retractions && typeof zotero.Retractions.getData === "function") {
+            data = await zotero.Retractions.getData(it);
+          } else if (typeof it.getRetractionData === "function") {
+            data = it.getRetractionData();
+          }
+        } catch (_) {}
+
+        const doi = extractItemDoi(it, core) || null;
+        const noticeDoi = data && (data.noticeDOI || data.noticeDoi || data.retractionDOI)
+          ? core.normalizeDoi(data.noticeDOI || data.noticeDoi || data.retractionDOI)
+          : null;
+        const rec = {
+          doi: doi || `item:${it.key || it.id}`,
+          itemKey: it.key || null,
+          itemID: it.id ?? null,
+          title: extractItemTitle(it),
+          status: "retracted",
+          icon: "\uD83D\uDEA8",
+          label: "Retracted (Zotero Retraction Watch)",
+          flags: [
+            {
+              kind: "retracted",
+              icon: "\uD83D\uDEA8",
+              label: "Retracted",
+              source: "zotero-retractions",
+              noticeDoi,
+              date: (data && (data.date || data.retractionDate)) || null,
+              detail: (data && (data.reason || data.notice)) || "Flagged offline by Zotero.Retractions",
+            },
+          ],
+          isPreprint: false,
+          preprintServer: null,
+          sources: { zoteroRetractions: "retracted", crossref: "not-run", openalex: "not-run" },
+        };
+        results.push(rec);
+        if (doi) localRetractionCache.set(doi, rec);
+        if (it.key) localRetractionCache.set(String(it.key).toLowerCase(), rec);
+        if (it.id != null) localRetractionCache.set(`item:${it.id}`, rec);
+      }
+
+      return {
+        checkedAt: new Date().toISOString(),
+        results,
+        summary: {
+          checked: items.length,
+          localChecked: items.length,
+          retracted: results.length,
+          concern: 0,
+          erratum: 0,
+          preprintSuperseded: 0,
+          clean: Math.max(0, items.length - results.length),
+          notFound: 0,
+          errors: 0,
+        },
+      };
+    }
+
+    async function zoteroHttpRequestFn({ url, method, headers }) {
+      if (customHttpRequest) return customHttpRequest({ url, method, headers });
+      if (!zotero?.HTTP || typeof zotero.HTTP.request !== "function") {
+        throw new Error("Zotero.HTTP.request is unavailable");
+      }
+      const xhr = await zotero.HTTP.request(method || "GET", url, {
+        headers: headers || { Accept: "application/json" },
+        responseType: "text",
+        successCodes: false,
+      });
+      const status = Number(xhr && xhr.status) || 0;
+      const rawText = xhr && typeof xhr.responseText === "string" ? xhr.responseText : "";
+      return {
+        status,
+        get json() {
+          return rawText ? JSON.parse(rawText) : null;
+        },
+      };
+    }
+
+    async function runNetworkShield(doiEntries, opts = {}) {
+      if (opts.userTriggered !== true) {
+        throw new Error("Retraction shield is opt-in: pass userTriggered:true from an explicit user action.");
+      }
+      const cleanEntries = (doiEntries || [])
+        .map((e) => (typeof e === "string" ? { doi: core.normalizeDoi(e), lines: [] } : Object.assign({}, e, { doi: core.normalizeDoi(e.doi) })))
+        .filter((e) => e.doi && /^10\.\d{4,9}\/\S+$/.test(e.doi));
+      const uniqueDois = [...new Set(cleanEntries.map((e) => e.doi))];
+      if (!uniqueDois.length) {
+        return { cancelled: false, shield: null, reason: "no-dois" };
+      }
+
+      const useCrossref = opts.useCrossref != null ? Boolean(opts.useCrossref) : Boolean(getPref("useCrossref", true));
+      const useOpenAlex = opts.useOpenAlex != null ? Boolean(opts.useOpenAlex) : Boolean(getPref("useOpenAlex", true));
+      const hosts = [useCrossref ? "api.crossref.org" : null, useOpenAlex ? "api.openalex.org" : null].filter(Boolean);
+      if (!hosts.length) {
+        return { cancelled: false, shield: null, reason: "no-providers" };
+      }
+
+      const mailto = opts.mailto != null ? String(opts.mailto).trim() : String(getPref("mailto", "")).trim();
+      const shouldConfirm = opts.confirmBeforeNetwork != null
+        ? Boolean(opts.confirmBeforeNetwork)
+        : Boolean(getPref("confirmBeforeNetwork", true));
+
+      if (shouldConfirm) {
+        const payload = { doiCount: uniqueDois.length, dois: uniqueDois, hosts, mailto };
+        let approved = false;
+        if (customConfirmDialog) {
+          approved = Boolean(await customConfirmDialog(payload));
+        } else if (auditWin && !isDeadWin(auditWin) && auditWin.CitationProvenanceUI?.confirmNetworkRequest) {
+          approved = Boolean(await auditWin.CitationProvenanceUI.confirmNetworkRequest(payload));
+        } else if (services?.prompt?.confirm) {
+          const hostStr = hosts.join(" and ");
+          approved = Boolean(
+            services.prompt.confirm(
+              zotero?.getMainWindow?.() || null,
+              "Check DOIs for retractions & preprints?",
+              `Send ${uniqueDois.length} bare DOI(s) to ${hostStr}${mailto ? ` (mailto: ${mailto})` : ""}?\n\nOnly bare DOIs are transmitted. Zero note text, titles, or local paths leave your device.`
+            )
+          );
+        }
+        if (!approved) {
+          return { cancelled: true, shield: null, reason: "user-declined" };
+        }
+      }
+
+      const shield = await core.auditRetractions(cleanEntries, {
+        userTriggered: true,
+        requestFn: zoteroHttpRequestFn,
+        cache: shieldCache,
+        useCrossref,
+        useOpenAlex,
+        mailto: mailto || undefined,
+        onProgress: opts.onProgress,
+        signal: opts.signal,
+      });
+
+      return { cancelled: false, shield };
+    }
+
+    // ── Auditing Entry Points ────────────────────────────────────────────────
+
+    function recordHistory(key, bundle) {
+      if (!key || !bundle) return;
+      const frontmatterSummary = core.buildAuditFrontmatterSummary(bundle.audit, bundle.shield);
+      auditHistory.set(String(key), {
+        audit: bundle.audit,
+        shield: bundle.shield || null,
+        summary: bundle.audit.summary,
+        frontmatterSummary,
+        rows: bundle.rows || [],
+        label: bundle.label || String(key),
+        timestamp: nowFn(),
+      });
+    }
+
+    async function runAuditForMarkdown(text, opts = {}) {
+      const label = String(opts.label || "Pasted Draft");
+      const key = String(opts.key || label);
+      const contextLibraryID = opts.libraryID != null ? Number(opts.libraryID) : getActiveLibraryID();
+      const metaMap = new Map();
+      const audit = await core.auditDraft(text, {
+        minQuoteWords: Number(getPref("minQuoteWords", 4)) || 4,
+        resolvePages: (cit) => resolveSourcePages(cit, contextLibraryID, metaMap),
+      });
+      const doiEntries = core.extractDois(text);
+      const itemsToCheck = [];
+      for (const meta of metaMap.values()) {
+        if (meta && meta.parentItemID != null) {
+          const it = await getItemById(meta.parentItemID);
+          if (it) itemsToCheck.push(it);
+        }
+      }
+      if (Array.isArray(opts.contextItems)) itemsToCheck.push(...opts.contextItems);
+      const uniqueItems = [...new Map(itemsToCheck.filter(Boolean).map((it) => [it.id ?? it.key, it])).values()];
+      const localShield = await checkLocalRetractionsForItems(uniqueItems);
+      const shield = mergeShieldResults(localShield, opts.existingShield || null);
+      const rows = enrichFindingsWithMeta(core.collectFindings(audit, shield), audit, metaMap);
+
+      const bundle = {
+        key,
+        label,
+        audit,
+        shield,
+        localShield,
+        rows,
+        doiEntries,
+        isFolder: false,
+        libraryID: contextLibraryID,
+        contextItemIDs: opts.contextItemIDs || [],
+      };
+      lastAuditState = bundle;
+      recordHistory(key, bundle);
+      if (opts.writeTags !== false && getPref("writeAuditTags", false) && opts.targetItem) {
+        await applyProvenanceTagsToItem(opts.targetItem, audit, shield);
+      }
+      notifyState("audit-complete");
+      return bundle;
+    }
+
+    async function auditNoteItem(itemOrId, opts = {}) {
+      const item = typeof itemOrId === "object" && itemOrId ? itemOrId : await getItemById(itemOrId);
+      if (!item) return null;
+      const type = getItemTypeName(item, zotero);
+      if (type !== "note") {
+        // If a regular item was passed, audit its child notes together.
+        const noteIds = typeof item.getNotes === "function" ? item.getNotes() || [] : [];
+        if (!noteIds.length) {
+          return runAuditForMarkdown("", { label: extractItemTitle(item), key: item.key || String(item.id), libraryID: item.libraryID, contextItems: [item], contextItemIDs: [item.id] });
+        }
+        const notes = noteIds.every((x) => typeof x === "object" && x) ? noteIds : await getItemsByIds(noteIds);
+        return auditNoteCollection(notes, { label: `${extractItemTitle(item)} — Notes`, key: item.key || String(item.id), libraryID: item.libraryID, targetItem: item });
+      }
+      const rawNote = typeof item.getNote === "function" ? item.getNote() : item.noteHtml || item.note || "";
+      const md = extractNoteMarkdown(rawNote);
+      const parentItem = item.parentItemID != null ? await getItemById(item.parentItemID) : null;
+      const label = extractNoteTitle(item, parentItem ? `${extractItemTitle(parentItem)} (Note)` : `Note ${item.key || item.id}`);
+      const contextItems = parentItem ? [parentItem, item] : [item];
+      const bundle = await runAuditForMarkdown(md, {
+        label,
+        key: item.key || String(item.id),
+        libraryID: item.libraryID,
+        contextItems,
+        contextItemIDs: [item.id, parentItem?.id].filter((x) => x != null),
+        targetItem: item,
+        writeTags: opts.writeTags,
+      });
+      if (opts.openWindow) openAuditWindow({ bundle });
+      return bundle;
+    }
+
+    async function auditNoteCollection(notes, opts = {}) {
+      const list = (Array.isArray(notes) ? notes : []).filter(Boolean);
+      const contextLibraryID = opts.libraryID != null ? Number(opts.libraryID) : (list[0]?.libraryID ?? getActiveLibraryID());
+      const drafts = list.map((n) => ({
+        path: extractNoteTitle(n, `Note ${n.key || n.id}`),
+        text: extractNoteMarkdown(typeof n.getNote === "function" ? n.getNote() : n.noteHtml || n.note || ""),
+        noteItem: n,
+      }));
+      const metaMap = new Map();
+      const audit = await core.auditFolderDrafts(drafts, {
+        minQuoteWords: Number(getPref("minQuoteWords", 4)) || 4,
+        resolvePages: (cit) => resolveSourcePages(cit, contextLibraryID, metaMap),
+      });
+      const itemsToCheck = [];
+      for (const meta of metaMap.values()) {
+        if (meta && meta.parentItemID != null) {
+          const it = await getItemById(meta.parentItemID);
+          if (it) itemsToCheck.push(it);
+        }
+      }
+      if (opts.targetItem) itemsToCheck.push(opts.targetItem);
+      const localShield = await checkLocalRetractionsForItems(itemsToCheck);
+      const shield = mergeShieldResults(localShield, null);
+      const rows = enrichFindingsWithMeta(core.collectFindings(audit, shield), audit, metaMap);
+      const key = String(opts.key || `collection:${Date.now()}`);
+      const label = String(opts.label || `Collection Notes (${list.length})`);
+      const bundle = {
+        key,
+        label,
+        audit,
+        shield,
+        localShield,
+        rows,
+        doiEntries: audit.doiEntries || [],
+        isFolder: true,
+        libraryID: contextLibraryID,
+        contextItemIDs: list.map((n) => n.id).filter((x) => x != null),
+      };
+      lastAuditState = bundle;
+      recordHistory(key, bundle);
+      if (opts.openWindow) openAuditWindow({ bundle });
+      notifyState("audit-complete");
+      return bundle;
+    }
+
+    async function auditActiveDraft(target) {
+      if (target != null) {
+        if (typeof target === "string" || typeof target === "number") {
+          return auditNoteItem(target);
+        }
+        if (typeof target === "object" && target.text != null) {
+          return runAuditForMarkdown(String(target.text), {
+            label: target.label || target.name || "Active Draft",
+            key: target.key || target.path || target.name || "active-draft",
+            libraryID: target.libraryID,
+          });
+        }
+        return auditNoteItem(target);
+      }
+      const sel = getSelectedItemsSync();
+      const note = sel.find((it) => getItemTypeName(it, zotero) === "note");
+      if (note) return auditNoteItem(note);
+      if (sel[0]) return auditNoteItem(sel[0]);
+      return null;
+    }
+
+    function mergeNetworkShieldIntoState(networkShield) {
+      if (!networkShield || !lastAuditState || !lastAuditState.audit) return lastAuditState;
+      const merged = mergeShieldResults(lastAuditState.shield, networkShield);
+      const existingByKey = new Map();
+      for (const row of lastAuditState.rows || []) {
+        existingByKey.set(`${row.filePath || ""}|${row.line}|${row.text}`, row);
+      }
+      const nextRows = core.collectFindings(lastAuditState.audit, merged).map((row) => {
+        const prev = existingByKey.get(`${row.filePath || ""}|${row.line}|${row.text}`);
+        if (!prev) {
+          return Object.assign({}, row, {
+            attachmentID: null,
+            parentItemID: null,
+            pageIndex: null,
+            pdfPage: null,
+            zoteroPdfUri: row.zoteroUrl || null,
+            zoteroSelectUri: null,
+            sourceSnippet: null,
+          });
+        }
+        return Object.assign({}, row, {
+          attachmentID: prev.attachmentID,
+          attachmentKey: prev.attachmentKey,
+          parentItemID: prev.parentItemID,
+          parentItemKey: prev.parentItemKey,
+          libraryID: prev.libraryID,
+          groupID: prev.groupID,
+          doi: prev.doi,
+          pdfPage: prev.pdfPage,
+          pageIndex: prev.pageIndex,
+          zoteroPdfUri: prev.zoteroPdfUri,
+          zoteroSelectUri: prev.zoteroSelectUri,
+          sourceSnippet: prev.sourceSnippet,
+        });
+      });
+      lastAuditState = Object.assign({}, lastAuditState, {
+        shield: merged,
+        rows: nextRows,
+      });
+      recordHistory(lastAuditState.key, lastAuditState);
+      notifyState("shield-complete");
+      return lastAuditState;
+    }
+
+    async function checkItemsShield(items, opts = {}) {
+      const list = (Array.isArray(items) ? items : [items]).filter(Boolean);
+      const localShield = await checkLocalRetractionsForItems(list);
+      const doiEntries = [];
+      for (const it of list) {
+        const doi = extractItemDoi(it, core);
+        if (doi) doiEntries.push({ doi, lines: [], where: "item", filePath: extractItemTitle(it) });
+      }
+      let networkShield = null;
+      let cancelled = false;
+      if (opts.runNetwork && doiEntries.length) {
+        const res = await runNetworkShield(doiEntries, Object.assign({}, opts, { userTriggered: true }));
+        cancelled = Boolean(res.cancelled);
+        networkShield = res.shield || null;
+      }
+      const merged = mergeShieldResults(localShield, networkShield);
+      if (lastAuditState && lastAuditState.audit) {
+        lastAuditState = Object.assign({}, lastAuditState, {
+          localShield: localShield || lastAuditState.localShield,
+        });
+        mergeNetworkShieldIntoState(merged);
+      }
+      return { localShield, networkShield, shield: merged, cancelled, doiCount: doiEntries.length };
+    }
+
+    // ── Opt-In Tag Write-Back & Certificate Exports ──────────────────────────
+
+    async function applyProvenanceTagsToItem(item, audit, shield) {
+      if (!item || typeof item.addTag !== "function" || typeof item.saveTx !== "function") {
+        return null;
+      }
+      const lib = zotero?.Libraries?.get?.(item.libraryID);
+      if (lib && lib.editable === false) {
+        throw new Error("Library is read-only; cannot write provenance tags.");
+      }
+      const tagInfo = buildAuditStatusTags(audit, shield, core);
+      const existing = getItemTags(item);
+      if (typeof item.removeTag === "function") {
+        for (const t of existing) {
+          if (STATUS_TAG_SET.has(t)) {
+            item.removeTag(t);
+          }
+        }
+      }
+      item.addTag(PROVENANCE_TAG);
+      item.addTag(tagInfo.statusTag);
+      await item.saveTx();
+      return tagInfo;
+    }
+
+    async function findOrCreateCollection(libraryID, name) {
+      const target = String(name || "").trim();
+      if (!target || !zotero?.Collections) return null;
+      const libID = libraryID || zotero?.Libraries?.userLibraryID || 1;
+      const all = zotero.Collections.getByLibrary?.(libID, false) || [];
+      const found = all.find((c) => c && String(c.name || "").trim() === target);
+      if (found) return found;
+      const col = new zotero.Collection();
+      col.libraryID = libID;
+      col.name = target;
+      await col.saveTx();
+      return col;
+    }
+
+    async function saveCertificateAsZoteroNote(bundle = lastAuditState, opts = {}) {
+      if (!bundle || !bundle.audit) return null;
+      const libID = opts.libraryID || bundle.libraryID || getActiveLibraryID();
+      const colName = String(opts.collectionName != null ? opts.collectionName : getPref("reportCollection", "🛡️ Provenance Reports")).trim();
+      const tagInfo = buildAuditStatusTags(bundle.audit, bundle.shield, core, opts.date);
+      const html = buildZoteroCertificateNoteHtml(
+        bundle,
+        { title: opts.title || bundle.label, date: tagInfo.date, version: runtimeVersion },
+        core
+      );
+      const note = new zotero.Item("note");
+      note.libraryID = libID;
+      note.setNote(html);
+      note.addTag(PROVENANCE_TAG);
+      note.addTag(CERTIFICATE_TAG);
+      note.addTag(tagInfo.statusTag);
+      if (colName) {
+        const col = await findOrCreateCollection(libID, colName);
+        if (col && typeof note.addToCollection === "function") {
+          note.addToCollection(col.id);
+        }
+      }
+      await note.saveTx();
+      showToast("Saved Provenance Certificate Note", [colName || "My Library", tagInfo.statusTag]);
+      return note;
+    }
+
+    function getLastAuditForFile(pathOrKey) {
+      const k = String(pathOrKey || "").trim();
+      if (!k) return null;
+      return auditHistory.get(k) || null;
+    }
+
+    function getItemIntegrityStatus(doiOrItemKey) {
+      const raw = String(doiOrItemKey || "").trim();
+      if (!raw) return null;
+      const norm = core.normalizeDoi(raw);
+      const low = raw.toLowerCase();
+      const localHit = localRetractionCache.get(norm) || localRetractionCache.get(low);
+      if (localHit && localHit.status === "retracted") return "retracted";
+      const netHit = shieldCache.get(norm) || shieldCache.get(low);
+      if (!netHit || !netHit.status) return localHit ? localHit.status : null;
+      if (netHit.status === "retracted") return "retracted";
+      if (netHit.status === "concern" || netHit.status === "erratum") return "concern";
+      if (netHit.status === "preprint-superseded") return "preprint-upgraded";
+      if (netHit.status === "clean") return "pass";
+      return null;
+    }
+
+    function getHealth() {
+      return {
+        id: PLUGIN_ID,
+        active: true,
+        version: runtimeVersion,
+        lastScore: lastAuditState?.audit?.summary ? lastAuditState.audit.summary.score : null,
+        lastPath: lastAuditState?.label || null,
+        cachedDois: shieldCache.size,
+      };
+    }
+
+    // ── Reader & Item Navigation ─────────────────────────────────────────────
+
+    async function openPdfAtPage(attID, pageIndex = 0) {
+      if (attID == null || !zotero?.Reader || typeof zotero.Reader.open !== "function") return false;
+      const idx = Math.max(0, Number(pageIndex) || 0);
+      await zotero.Reader.open(attID, { pageIndex: idx }, { openInBackground: false });
+      return true;
+    }
+
+    async function selectZoteroItem(itemID) {
+      if (itemID == null) return false;
+      try {
+        if (zotero?.Items && typeof zotero.Items.selectItem === "function") {
+          await zotero.Items.selectItem(itemID);
+          return true;
+        }
+        const zp = zotero?.getMainWindow?.()?.ZoteroPane;
+        if (zp && typeof zp.selectItem === "function") {
+          await zp.selectItem(itemID);
+          return true;
+        }
+      } catch (e) {
+        logError(e);
+      }
+      return false;
+    }
+
+    function getSelectedItemsSync() {
+      try {
+        const zp = zotero?.getMainWindow?.()?.ZoteroPane;
+        return zp && typeof zp.getSelectedItems === "function" ? zp.getSelectedItems() || [] : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function getSelectedCollectionSync() {
+      try {
+        const zp = zotero?.getMainWindow?.()?.ZoteroPane;
+        if (!zp) return null;
+        if (typeof zp.getSelectedCollections === "function") {
+          const cols = zp.getSelectedCollections();
+          return (Array.isArray(cols) && cols[0]) || null;
+        }
+        return typeof zp.getSelectedCollection === "function" ? zp.getSelectedCollection() : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function collectNotesFromCollection(col, recursive = true) {
+      const seen = new Set();
+      const notes = [];
+      const visit = async (c) => {
+        if (!c || seen.has(c.id)) return;
+        seen.add(c.id);
+        const items = typeof c.getChildItems === "function" ? c.getChildItems(false) || [] : [];
+        for (const it of items) {
+          if (!it || it.deleted) continue;
+          const t = getItemTypeName(it, zotero);
+          if (t === "note") {
+            const tags = getItemTags(it);
+            if (!tags.includes(CERTIFICATE_TAG)) notes.push(it);
+          } else if (t !== "attachment" && t !== "annotation" && typeof it.getNotes === "function") {
+            const nIds = it.getNotes() || [];
+            const kids = nIds.every((x) => typeof x === "object" && x) ? nIds : await getItemsByIds(nIds);
+            for (const n of kids) {
+              if (n && !n.deleted && !getItemTags(n).includes(CERTIFICATE_TAG)) notes.push(n);
+            }
+          }
+        }
+        if (recursive && typeof c.getChildCollections === "function") {
+          for (const sub of c.getChildCollections(false) || []) {
+            await visit(sub);
+          }
+        }
+      };
+      await visit(col);
+      return notes;
+    }
+
+    // ── Standalone Window & Preferences Launcher ─────────────────────────────
+
+    function openAuditWindow(opts = {}) {
+      const initialTab = opts.tab || "findings";
+      if (opts.bundle) {
+        lastAuditState = opts.bundle;
+      }
+      if (auditWin && !isDeadWin(auditWin)) {
+        try {
+          auditWin.focus();
+          auditWin.CitationProvenanceUI?.setTab?.(initialTab);
+          auditWin.CitationProvenanceUI?.render?.();
+          return auditWin;
+        } catch (_) {}
+      }
+      const win = opts.parentWin || zotero?.getMainWindow?.();
+      if (!win || typeof win.openDialog !== "function") return null;
+      const io = {
+        api: publicApi,
+        core,
+        Zotero: zotero,
+        Services: services,
+        Components: components,
+        IOUtils: ioUtils,
+        initialTab,
+      };
+      auditWin = win.openDialog(
+        "chrome://citation-provenance/content/audit-window.xhtml",
+        "zcp-audit-window",
+        "chrome,dialog=no,centerscreen,resizable,width=1280,height=820",
+        io
+      );
+      try {
+        auditWin?.focus?.();
+      } catch (_) {}
+      return auditWin;
+    }
+
+    function openPreferencesPane() {
+      try {
+        const win = zotero?.getMainWindow?.();
+        if (win?.Zotero_Preferences?.open) {
+          win.Zotero_Preferences.open(runtimeAddonID);
+          return true;
+        }
+        if (zotero?.Utilities?.Internal?.openPreferences) {
+          zotero.Utilities.Internal.openPreferences(runtimeAddonID);
+          return true;
+        }
+      } catch (e) {
+        logError(e);
+      }
+      return false;
+    }
+
+    // ── Suite Registry Registration ──────────────────────────────────────────
+
+    function registerWithSuiteRegistry() {
+      const reg = ensureResearcherSuiteRegistry(zotero, "ResearcherSuiteRegistry");
+      const descriptor = {
+        id: PLUGIN_ID,
+        name: "Citation Provenance Auditor",
+        layer: 4,
+        version: runtimeVersion,
+        getHealth: () => getHealth(),
+        auditNoteItem: (itemID) => auditNoteItem(itemID),
+        auditActiveDraft: (target) => auditActiveDraft(target),
+        getLastAuditForFile: (pathOrKey) => getLastAuditForFile(pathOrKey),
+        getItemIntegrityStatus: (doiOrItemKey) => getItemIntegrityStatus(doiOrItemKey),
+        getAssetFolders: () => [String(getPref("reportCollection", "🛡️ Provenance Reports"))],
+        getActions: () => [
+          {
+            label: "🛡️ Audit Active Note",
+            tooltip: "Verify verbatim quotes, page locators, and references for the selected Zotero note",
+            run: () => auditActiveDraft(),
+          },
+          {
+            label: "📋 Open Audit Workspace",
+            tooltip: "Open standalone OLED Citation Provenance Auditor window",
+            run: () => openAuditWindow({ tab: "findings" }),
+          },
+        ],
+      };
+      const entry = reg.registerPlugin(descriptor);
+      // Guard against older Layer 2/3 registries that clone a fixed subset of fields.
+      if (entry && typeof entry === "object") {
+        for (const fnName of ["getHealth", "auditNoteItem", "auditActiveDraft", "getLastAuditForFile", "getItemIntegrityStatus", "getActions"]) {
+          if (typeof entry[fnName] !== "function") entry[fnName] = descriptor[fnName];
+        }
+      }
+      return entry;
+    }
+
+    function unregisterFromSuiteRegistry() {
+      try {
+        zotero?.ResearcherSuiteRegistry?.unregisterPlugin?.(PLUGIN_ID);
+      } catch (_) {}
+    }
+
+    // ── Menus (Zotero.MenuManager First, XUL Fallback) ───────────────────────
+
+    function registerMenusViaManager() {
+      if (!zotero?.MenuManager || typeof zotero.MenuManager.registerMenu !== "function") {
+        return false;
+      }
+      try {
+        const iconUrl = runtimeRootURI + "content/icons/icon.svg";
+        const itemMenuId = zotero.MenuManager.registerMenu({
+          menuID: "zcp-item-menu",
+          pluginID: runtimeAddonID,
+          target: "main/library/item",
+          menus: [
+            { menuType: "separator" },
+            {
+              menuType: "menuitem",
+              l10nID: "citation-provenance-item-audit-note",
+              icon: iconUrl,
+              onShowing: (_ev, ctx) => {
+                const items = (ctx && ctx.items) || getSelectedItemsSync();
+                if (ctx && ctx.menuElem) ctx.menuElem.hidden = !items.length;
+              },
+              onCommand: async (_ev, ctx) => {
+                const items = (ctx && ctx.items) || getSelectedItemsSync();
+                if (!items.length) return;
+                openAuditWindow({ tab: "findings" });
+                await auditNoteItem(items[0]);
+              },
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "citation-provenance-item-check-shield",
+              icon: iconUrl,
+              onShowing: (_ev, ctx) => {
+                const items = (ctx && ctx.items) || getSelectedItemsSync();
+                if (ctx && ctx.menuElem) ctx.menuElem.hidden = !items.length;
+              },
+              onCommand: async (_ev, ctx) => {
+                const items = (ctx && ctx.items) || getSelectedItemsSync();
+                if (!items.length) return;
+                openAuditWindow({ tab: "shield" });
+                await checkItemsShield(items, { runNetwork: false });
+              },
+            },
+          ],
+        });
+        if (itemMenuId) registeredMenuIds.push(itemMenuId);
+
+        const colMenuId = zotero.MenuManager.registerMenu({
+          menuID: "zcp-collection-menu",
+          pluginID: runtimeAddonID,
+          target: "main/library/collection",
+          menus: [
+            { menuType: "separator" },
+            {
+              menuType: "menuitem",
+              l10nID: "citation-provenance-collection-audit",
+              icon: iconUrl,
+              onCommand: async (_ev, ctx) => {
+                const col = (ctx && ctx.collection) || getSelectedCollectionSync();
+                if (!col) return;
+                const notes = await collectNotesFromCollection(col, Boolean(getPref("includeSubcollections", true)));
+                openAuditWindow({ tab: "notes" });
+                await auditNoteCollection(notes, { label: `${col.name || "Collection"} (${notes.length} notes)`, libraryID: col.libraryID });
+              },
+            },
+          ],
+        });
+        if (colMenuId) registeredMenuIds.push(colMenuId);
+
+        const toolsMenuId = zotero.MenuManager.registerMenu({
+          menuID: "zcp-tools-menu",
+          pluginID: runtimeAddonID,
+          target: "main/menubar/tools",
+          menus: [
+            {
+              menuType: "menuitem",
+              l10nID: "citation-provenance-tools-audit-draft",
+              icon: iconUrl,
+              onCommand: () => openAuditWindow({ tab: "notes" }),
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "citation-provenance-tools-open-window",
+              icon: iconUrl,
+              onCommand: () => openAuditWindow({ tab: "findings" }),
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "citation-provenance-tools-settings",
+              onCommand: () => openPreferencesPane(),
+            },
+          ],
+        });
+        if (toolsMenuId) registeredMenuIds.push(toolsMenuId);
+        return true;
+      } catch (e) {
+        logError(e);
+        return false;
+      }
+    }
+
+    function unregisterMenusViaManager() {
+      while (registeredMenuIds.length) {
+        const id = registeredMenuIds.pop();
+        try {
+          zotero?.MenuManager?.unregisterMenu?.(id);
+        } catch (_) {}
+      }
+    }
+
+    function addXulFallbackMenus(win) {
+      if (isDeadWin(win) || !win.document) return;
+      const doc = win.document;
+
+      const toolsPopup = doc.getElementById("menu_ToolsPopup");
+      if (toolsPopup && !doc.getElementById(TOOLS_AUDIT_DRAFT_ID)) {
+        const miDraft = doc.createXULElement("menuitem");
+        miDraft.id = TOOLS_AUDIT_DRAFT_ID;
+        miDraft.className = MENU_CLASS;
+        miDraft.setAttribute("label", "🛡️ Citation Provenance Auditor — Audit Pasted Draft or File…");
+        miDraft.addEventListener("command", () => openAuditWindow({ tab: "notes", parentWin: win }));
+        toolsPopup.appendChild(miDraft);
+      }
+      if (toolsPopup && !doc.getElementById(TOOLS_OPEN_WINDOW_ID)) {
+        const miOpen = doc.createXULElement("menuitem");
+        miOpen.id = TOOLS_OPEN_WINDOW_ID;
+        miOpen.className = MENU_CLASS;
+        miOpen.setAttribute("label", "🛡️ Citation Provenance Auditor: Open Audit Workspace…");
+        miOpen.addEventListener("command", () => openAuditWindow({ tab: "findings", parentWin: win }));
+        toolsPopup.appendChild(miOpen);
+      }
+      if (toolsPopup && !doc.getElementById(TOOLS_SETTINGS_ID)) {
+        const miPrefs = doc.createXULElement("menuitem");
+        miPrefs.id = TOOLS_SETTINGS_ID;
+        miPrefs.className = MENU_CLASS;
+        miPrefs.setAttribute("label", "Citation Provenance Auditor Settings…");
+        miPrefs.addEventListener("command", () => openPreferencesPane());
+        toolsPopup.appendChild(miPrefs);
+      }
+
+      const itemMenu = doc.getElementById("zotero-itemmenu");
+      if (itemMenu && !itemMenu._zcpBound) {
+        itemMenu._zcpBound = true;
+        const handler = () => {
+          if (!alive) return;
+          let sep = doc.getElementById(ITEM_SEP_ID);
+          let miAudit = doc.getElementById(ITEM_AUDIT_ID);
+          let miShield = doc.getElementById(ITEM_SHIELD_ID);
+          if (!sep) {
+            sep = doc.createXULElement("menuseparator");
+            sep.id = ITEM_SEP_ID;
+            sep.className = MENU_CLASS;
+            itemMenu.appendChild(sep);
+          }
+          if (!miAudit) {
+            miAudit = doc.createXULElement("menuitem");
+            miAudit.id = ITEM_AUDIT_ID;
+            miAudit.className = MENU_CLASS;
+            miAudit.setAttribute("label", "🛡️ Audit Note for Citation Provenance");
+            miAudit.addEventListener("command", async () => {
+              const sel = getSelectedItemsSync();
+              if (!sel.length) return;
+              openAuditWindow({ tab: "findings", parentWin: win });
+              await auditNoteItem(sel[0]);
+            });
+            itemMenu.appendChild(miAudit);
+          }
+          if (!miShield) {
+            miShield = doc.createXULElement("menuitem");
+            miShield.id = ITEM_SHIELD_ID;
+            miShield.className = MENU_CLASS;
+            miShield.setAttribute("label", "🛡️ Check Item Retractions & Preprint Status");
+            miShield.addEventListener("command", async () => {
+              const sel = getSelectedItemsSync();
+              if (!sel.length) return;
+              openAuditWindow({ tab: "shield", parentWin: win });
+              await checkItemsShield(sel, { runNetwork: false });
+            });
+            itemMenu.appendChild(miShield);
+          }
+          const hasSel = getSelectedItemsSync().length > 0;
+          sep.hidden = !hasSel;
+          miAudit.hidden = !hasSel;
+          miShield.hidden = !hasSel;
+        };
+        itemMenu.addEventListener("popupshowing", handler);
+        menuListeners.push({ doc, popup: itemMenu, handler, prop: "_zcpBound" });
+      }
+
+      const colMenu = doc.getElementById("zotero-collectionmenu");
+      if (colMenu && !colMenu._zcpBound) {
+        colMenu._zcpBound = true;
+        const handler = () => {
+          if (!alive) return;
+          let sep = doc.getElementById(COL_SEP_ID);
+          let miCol = doc.getElementById(COL_AUDIT_ID);
+          if (!sep) {
+            sep = doc.createXULElement("menuseparator");
+            sep.id = COL_SEP_ID;
+            sep.className = MENU_CLASS;
+            colMenu.appendChild(sep);
+          }
+          if (!miCol) {
+            miCol = doc.createXULElement("menuitem");
+            miCol.id = COL_AUDIT_ID;
+            miCol.className = MENU_CLASS;
+            miCol.setAttribute("label", "🛡️ Audit Collection Notes for Citation Provenance");
+            miCol.addEventListener("command", async () => {
+              const col = getSelectedCollectionSync();
+              if (!col) return;
+              const notes = await collectNotesFromCollection(col, Boolean(getPref("includeSubcollections", true)));
+              openAuditWindow({ tab: "notes", parentWin: win });
+              await auditNoteCollection(notes, { label: `${col.name || "Collection"} (${notes.length} notes)`, libraryID: col.libraryID });
+            });
+            colMenu.appendChild(miCol);
+          }
+          const hasCol = Boolean(getSelectedCollectionSync());
+          sep.hidden = !hasCol;
+          miCol.hidden = !hasCol;
+        };
+        colMenu.addEventListener("popupshowing", handler);
+        menuListeners.push({ doc, popup: colMenu, handler, prop: "_zcpBound" });
+      }
+    }
+
+    function removeXulFallbackMenus(win) {
+      if (isDeadWin(win) || !win.document) return;
+      const doc = win.document;
+      doc.querySelectorAll(`.${MENU_CLASS}`).forEach((n) => n.remove());
+      for (let i = menuListeners.length - 1; i >= 0; i--) {
+        const rec = menuListeners[i];
+        if (rec.doc !== doc) continue;
+        menuListeners.splice(i, 1);
+        try {
+          rec.popup.removeEventListener("popupshowing", rec.handler);
+          delete rec.popup[rec.prop];
+        } catch (_) {}
+      }
+    }
+
+    // ── Item Pane Section (Zotero.ItemPaneManager) ───────────────────────────
+
+    function ensureItemPaneStyle(doc) {
+      if (!doc || doc.getElementById(PANE_STYLE_ID)) return;
+      const style = doc.createElementNS(XHTML_NS, "style");
+      style.id = PANE_STYLE_ID;
+      style.textContent = [
+        ".zcp-pane { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; font-size: 12px; }",
+        ".zcp-pane-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }",
+        ".zcp-pane-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid rgba(148,163,184,0.35); }",
+        ".zcp-pane-pill.is-ok { border-color: rgba(52,211,153,0.5); background: rgba(16,185,129,0.14); color: #34d399; }",
+        ".zcp-pane-pill.is-warn { border-color: rgba(251,191,36,0.5); background: rgba(245,158,11,0.16); color: #fbbf24; }",
+        ".zcp-pane-pill.is-bad { border-color: rgba(248,113,113,0.55); background: rgba(239,68,68,0.16); color: #f87171; }",
+        ".zcp-pane-dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }",
+        ".zcp-pane-btn { appearance: none; border: 1px solid rgba(251,191,36,0.45); background: rgba(251,191,36,0.1); color: inherit; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; cursor: pointer; }",
+        ".zcp-pane-muted { opacity: 0.78; font-size: 11px; }",
+      ].join("\n");
+      (doc.head || doc.documentElement).appendChild(style);
+    }
+
+    function renderItemPaneContent(doc, body, item, localShield) {
+      while (body.firstChild) body.removeChild(body.firstChild);
+      ensureItemPaneStyle(doc);
+      const mk = (tag, cls, text) => {
+        const el = doc.createElementNS(XHTML_NS, tag);
+        if (cls) el.className = cls;
+        if (text != null) el.textContent = String(text);
+        return el;
+      };
+      const wrap = mk("div", "zcp-pane");
+      const statusRow = mk("div", "zcp-pane-row");
+      const doi = extractItemDoi(item, core);
+      const cachedStatus = getItemIntegrityStatus(doi || item.key);
+      const last = getLastAuditForFile(item.key);
+      const isRetracted = Boolean((localShield && localShield.summary && localShield.summary.retracted > 0) || cachedStatus === "retracted");
+
+      const pill = mk(
+        "span",
+        "zcp-pane-pill " + (isRetracted ? "is-bad" : cachedStatus === "preprint-upgraded" || cachedStatus === "concern" ? "is-warn" : last ? "is-ok" : "")
+      );
+      const dot = mk("span", "zcp-pane-dot");
+      dot.style.backgroundColor = isRetracted ? "#f87171" : cachedStatus === "preprint-upgraded" || cachedStatus === "concern" ? "#fbbf24" : last ? "#34d399" : "#94a3b8";
+      pill.appendChild(dot);
+      pill.appendChild(
+        doc.createTextNode(
+          isRetracted
+            ? "Retracted"
+            : cachedStatus === "preprint-upgraded"
+            ? "Preprint Upgraded"
+            : cachedStatus === "concern"
+            ? "Concern / Erratum"
+            : last
+            ? `Score ${last.summary.score}/100`
+            : "Not Audited"
+        )
+      );
+      statusRow.appendChild(pill);
+      if (doi) {
+        statusRow.appendChild(mk("span", "zcp-pane-muted", doi));
+      }
+      wrap.appendChild(statusRow);
+
+      const watchText = isRetracted
+        ? "Offline Retraction Watch: flagged as retracted."
+        : "Offline Retraction Watch: no local retraction flag.";
+      wrap.appendChild(mk("div", "zcp-pane-muted", watchText));
+
+      const btnRow = mk("div", "zcp-pane-row");
+      const btnAudit = mk("button", "zcp-pane-btn", "🛡️ Audit Notes");
+      btnAudit.type = "button";
+      btnAudit.addEventListener("click", async () => {
+        openAuditWindow({ tab: "findings" });
+        await auditNoteItem(item);
+      });
+      const btnDois = mk("button", "zcp-pane-btn", "🔍 Check DOIs");
+      btnDois.type = "button";
+      btnDois.addEventListener("click", async () => {
+        openAuditWindow({ tab: "shield" });
+        await checkItemsShield([item], { runNetwork: Boolean(doi) });
+      });
+      const btnOpen = mk("button", "zcp-pane-btn", "↗ Workspace");
+      btnOpen.type = "button";
+      btnOpen.addEventListener("click", () => openAuditWindow({ tab: "findings" }));
+      btnRow.appendChild(btnAudit);
+      btnRow.appendChild(btnDois);
+      btnRow.appendChild(btnOpen);
+      wrap.appendChild(btnRow);
+      body.appendChild(wrap);
+    }
+
+    function registerItemPaneSection() {
+      if (itemPaneSectionID || !zotero?.ItemPaneManager?.registerSection) return itemPaneSectionID;
+      try {
+        itemPaneSectionID = zotero.ItemPaneManager.registerSection({
+          paneID: PANE_SECTION_ID,
+          pluginID: runtimeAddonID,
+          header: {
+            l10nID: "citation-provenance-pane-header",
+            icon: runtimeRootURI + "content/icons/icon.svg",
+          },
+          sidenav: {
+            l10nID: "citation-provenance-pane-sidenav",
+            icon: runtimeRootURI + "content/icons/icon.svg",
+          },
+          onInit: ({ doc }) => {
+            ensureItemPaneStyle(doc);
+          },
+          onItemChange: ({ item, setEnabled, setSectionSummary }) => {
+            const eligible = Boolean(item && !item.deleted && (item.isRegularItem?.() || item.isNote?.() || getItemTypeName(item, zotero) === "note"));
+            if (typeof setEnabled === "function") setEnabled(eligible);
+            if (eligible && typeof setSectionSummary === "function") {
+              const last = getLastAuditForFile(item.key);
+              const doi = extractItemDoi(item, core);
+              const st = getItemIntegrityStatus(doi || item.key);
+              setSectionSummary(st === "retracted" ? "Retracted" : last ? `${last.summary.score}/100` : "");
+            }
+          },
+          onRender: ({ doc, body, item }) => {
+            if (!item || item.deleted) return;
+            renderItemPaneContent(doc, body, item, null);
+          },
+          onAsyncRender: async ({ doc, body, item }) => {
+            if (!item || item.deleted) return;
+            const local = await checkLocalRetractionsForItems([item]);
+            renderItemPaneContent(doc, body, item, local);
+          },
+        });
+      } catch (e) {
+        logError(e);
+      }
+      return itemPaneSectionID;
+    }
+
+    function unregisterItemPaneSection() {
+      if (itemPaneSectionID && zotero?.ItemPaneManager?.unregisterSection) {
+        try {
+          zotero.ItemPaneManager.unregisterSection(itemPaneSectionID);
+        } catch (e) {
+          logError(e);
+        }
+        itemPaneSectionID = null;
+      }
+    }
+
+    async function registerPrefPane() {
+      if (!zotero?.PreferencePanes?.register) return;
+      try {
+        prefPaneID = await zotero.PreferencePanes.register({
+          pluginID: runtimeAddonID,
+          src: runtimeRootURI + "content/preferences.xhtml",
+          scripts: [runtimeRootURI + "content/preferences.js"],
+          label: "Citation Provenance Auditor",
+          image: runtimeRootURI + "content/icons/icon.svg",
+        });
+      } catch (e) {
+        logError(e);
+      }
+    }
+
+    function injectFtl(win) {
+      try {
+        win?.MozXULElement?.insertFTLIfNeeded?.("citation-provenance.ftl");
+      } catch (_) {}
+    }
+
+    // ── Public API & Lifecycle Hooks ─────────────────────────────────────────
+
+    const publicApi = {
+      PREF_PREFIX,
+      PLUGIN_ID,
+      PROVENANCE_TAG,
+      CERTIFICATE_TAG,
+      STATUS_TAGS,
+      MAX_SOURCE_CACHE,
+      core,
+      getPref,
+      setPref,
+      getHealth,
+      getLastState: () => lastAuditState,
+      getCacheStats: () => ({
+        sourceEntries: sourceCache.size,
+        shieldDois: shieldCache.size,
+        localRetractions: localRetractionCache.size,
+      }),
+      clearCaches,
+      onStateChange,
+      buildLibraryIndex,
+      resolveCitationToZoteroItem,
+      resolveSourcePages,
+      runAuditForMarkdown,
+      auditNoteItem,
+      auditNoteCollection,
+      auditActiveDraft,
+      checkLocalRetractionsForItems,
+      runNetworkShield,
+      mergeNetworkShieldIntoState,
+      checkItemsShield,
+      applyProvenanceTagsToItem,
+      saveCertificateAsZoteroNote,
+      buildZoteroCertificateNoteHtml: (bundle, meta) => buildZoteroCertificateNoteHtml(bundle, meta, core),
+      buildStandaloneCertificateHtml: (bundle, meta) => buildStandaloneCertificateHtml(bundle, meta, core),
+      buildCertificateCsv: (bundle) => (bundle && bundle.audit ? core.buildCertificateCsv(bundle.audit, bundle.shield) : ""),
+      buildCertificateMarkdown: (bundle, meta) => (bundle && bundle.audit ? core.buildCertificateMarkdown(bundle.audit, bundle.shield, Object.assign({ pluginVersion: runtimeVersion }, meta || {})) : ""),
+      buildAuditStatusTags: (audit, shield, dateStr) => buildAuditStatusTags(audit, shield, core, dateStr),
+      getLastAuditForFile,
+      getItemIntegrityStatus,
+      openPdfAtPage,
+      selectZoteroItem,
+      openAuditWindow,
+      openPreferencesPane,
+      getSelectedItems: getSelectedItemsSync,
+      getSelectedCollection: getSelectedCollectionSync,
+      collectNotesFromCollection,
+      renderProvenanceLogoBentoSvg,
+      renderProvenanceTabBannerSvg,
+      renderDiffHtml,
+      hasInlineDiffTokens,
+      extractNoteMarkdown,
+      parseZoteroUri,
+      resolveLibraryDescriptor: (lid) => resolveLibraryDescriptor(lid, zotero),
+      resolveGroupLibraryID: (gid) => resolveGroupLibraryID(gid, zotero),
+      sanitizeFileName,
+      showToast,
+    };
+
+    const hooks = {
+      async onStartup() {
+        alive = true;
+        registerWithSuiteRegistry();
+        await registerPrefPane();
+        const usedManager = registerMenusViaManager();
+        for (const win of zotero?.getMainWindows?.() || []) {
+          injectFtl(win);
+          if (!usedManager) addXulFallbackMenus(win);
+        }
+        registerItemPaneSection();
+        log(`v${runtimeVersion} started (MenuManager=${usedManager})`);
+      },
+      async onMainWindowLoad(win) {
+        injectFtl(win);
+        if (!registeredMenuIds.length) addXulFallbackMenus(win);
+      },
+      async onMainWindowUnload(win) {
+        removeXulFallbackMenus(win);
+      },
+      async onShutdown() {
+        alive = false;
+        unregisterFromSuiteRegistry();
+        unregisterMenusViaManager();
+        unregisterItemPaneSection();
+        if (auditWin && !isDeadWin(auditWin)) {
+          try {
+            auditWin.close();
+          } catch (_) {}
+          auditWin = null;
+        }
+        for (const win of zotero?.getMainWindows?.() || []) {
+          removeXulFallbackMenus(win);
+        }
+        if (prefPaneID && zotero?.PreferencePanes?.unregister) {
+          try {
+            zotero.PreferencePanes.unregister(prefPaneID);
+          } catch (_) {}
+          prefPaneID = null;
+        }
+        clearCaches();
+      },
+    };
+
+    return {
+      version: runtimeVersion,
+      api: publicApi,
+      hooks,
+      _internals: {
+        sourceCache,
+        shieldCache,
+        localRetractionCache,
+        auditHistory,
+        registeredMenuIds,
+        getItemPaneSectionID: () => itemPaneSectionID,
+      },
+    };
+  }
+
+  const EXPORTS = {
+    PREF_PREFIX,
+    PLUGIN_ID,
+    PROVENANCE_TAG,
+    CERTIFICATE_TAG,
+    STATUS_TAGS,
+    MAX_SOURCE_CACHE,
+    escapeHtml,
+    decodeHtmlEntities,
+    sanitizeFileName,
+    resolveLibraryDescriptor,
+    resolveGroupLibraryID,
+    parseZoteroUri,
+    buildZoteroPdfUri,
+    buildZoteroSelectUri,
+    extractItemCitekey,
+    extractItemDoi,
+    extractNoteMarkdown,
+    hasInlineDiffTokens,
+    renderDiffHtml,
+    renderProvenanceLogoBentoSvg,
+    renderProvenanceTabBannerSvg,
+    buildAuditStatusTags,
+    mergeShieldResults,
+    ensureResearcherSuiteRegistry,
+    buildZoteroCertificateNoteHtml,
+    buildStandaloneCertificateHtml,
+    createProvenanceAdapter,
+  };
+
+  if (typeof module === "object" && module && module.exports) {
+    module.exports = EXPORTS;
+  }
+
+  // Auto-initialize when loaded inside Zotero bootstrap.js subscript scope
+  if (typeof Zotero !== "undefined" && Zotero && typeof CitationProvenanceCore !== "undefined") {
+    Zotero.CitationProvenance = createProvenanceAdapter({
+      Zotero,
+      Services: typeof Services !== "undefined" ? Services : undefined,
+      Components: typeof Components !== "undefined" ? Components : undefined,
+      IOUtils: typeof IOUtils !== "undefined" ? IOUtils : undefined,
+      core: CitationProvenanceCore,
+      rootURI: typeof rootURI !== "undefined" ? rootURI : "",
+      addonID: typeof addonID !== "undefined" ? addonID : DEFAULT_ADDON_ID,
+      addonVersion: typeof addonVersion !== "undefined" ? addonVersion : DEFAULT_VERSION,
+    });
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this);

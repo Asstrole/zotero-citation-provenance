@@ -1,0 +1,1086 @@
+/* Citation Provenance Auditor for Zotero 7+ — Standalone OLED Audit Window Controller (MIT)
+ * 100% pure DOM rendering (createElement / createElementNS / DOMParser + importNode).
+ */
+/* global window, document, DOMParser, Zotero, Services, Components, IOUtils, CitationProvenanceCore */
+"use strict";
+
+(function () {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const SAMPLE_DRAFT = [
+    "# Sample Draft (Synthetic Test Data)",
+    "",
+    'Smith and Jones (2019) argued that "Models of provenance must remain auditable at every stage" (p. 14).',
+    "",
+    'Rivera (2021) described "a slow first order drift in measured attitudes" (p. 7).',
+    "",
+    'Okafor (2020) wrote "unindexed claims require primary archival verification" (p. 3).',
+    "",
+    "## References",
+    "",
+    "Rivera, A. (2021). *Archival trust*. Example Press. https://doi.org/10.9999/clean.example",
+    "Smith, B., & Jones, C. (2019). Provenance in practice. *Journal of Examples*, 4(2), 1-20.",
+  ].join("\n");
+
+  const TAB_META = {
+    findings: {
+      label: "Findings",
+      kicker: "VERIFICATION MATRIX",
+      title: "Verbatim Quotes, Page Locators & References",
+      desc: "Click any row to inspect inline variance diffs and jump directly to the cited PDF page in Zotero Reader.",
+      accent: "#fbbf24",
+    },
+    shield: {
+      label: "Retractions & Shield",
+      kicker: "INTEGRITY SHIELD",
+      title: "Offline Retraction Watch & Opt-In DOI Verification",
+      desc: "Native Zotero.Retractions runs 100% offline. Crossref and OpenAlex execute only after explicit confirmation with bare DOIs only.",
+      accent: "#f87171",
+    },
+    notes: {
+      label: "Per-File / Notes",
+      kicker: "DRAFT & COLLECTION INTAKE",
+      title: "Paste External Drafts, Load Files, or Inspect Notes",
+      desc: "Audit pasted Word/Google Docs prose, local .md/.txt manuscripts, or multi-note Zotero collections with pooled References.",
+      accent: "#38bdf8",
+    },
+    certificates: {
+      label: "Certificates",
+      kicker: "PORTABLE PROVENANCE",
+      title: "Zotero Notes, OLED HTML, Formula-Safe CSV & Tags",
+      desc: "Save #citation-provenance certificates as Zotero Notes, standalone dark/light/print HTML reports, or formula-safe spreadsheets.",
+      accent: "#34d399",
+    },
+  };
+
+  const state = {
+    io: null,
+    api: null,
+    core: null,
+    tab: "findings",
+    theme: "dark",
+    filter: "all",
+    search: "",
+    selectedRowId: null,
+    selectedFileFilter: null,
+    drawerOpen: true,
+    stacked: false,
+    drawerSize: 360,
+    draftText: "",
+    draftLabel: "Pasted Draft",
+    statusMsg: "",
+    statusKind: "ok",
+    modal: null,
+    unsubState: null,
+  };
+
+  function el(doc, tag, cls, text) {
+    const node = doc.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+
+  function clearNode(node) {
+    while (node && node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function appendSafeSvg(host, svgMarkup) {
+    if (!host || !svgMarkup || typeof DOMParser !== "function") return;
+    try {
+      const parser = new DOMParser();
+      const parsed = parser.parseFromString(svgMarkup, "image/svg+xml");
+      const svgRoot = parsed && parsed.documentElement;
+      if (svgRoot && String(svgRoot.nodeName || "").toLowerCase() === "svg") {
+        const doc = host.ownerDocument || document;
+        host.appendChild(doc.importNode(svgRoot, true));
+      }
+    } catch (_) {}
+  }
+
+  function setStatus(msg, kind = "ok") {
+    state.statusMsg = msg || "";
+    state.statusKind = kind;
+    render();
+  }
+
+  function dotColorForCategory(category) {
+    if (category === "verified" || category === "clean") return "#34d399";
+    if (category === "variance" || category === "page" || category === "preprint-superseded") return "#fbbf24";
+    if (category === "retraction" || category === "retracted" || category === "unverified" || category === "concern" || category === "erratum") return "#f87171";
+    if (category === "missing" || category === "orphan" || category === "uncited") return "#a78bfa";
+    return "#94a3b8";
+  }
+
+  function pillClassForCategory(category) {
+    if (category === "verified" || category === "clean") return "zcp-cell-pill is-ok";
+    if (category === "variance" || category === "page" || category === "preprint-superseded") return "zcp-cell-pill is-outdated";
+    if (category === "retraction" || category === "retracted" || category === "unverified" || category === "concern" || category === "erratum") return "zcp-cell-pill is-retracted";
+    if (category === "missing" || category === "orphan" || category === "uncited") return "zcp-cell-pill is-missing";
+    return "zcp-cell-pill is-muted";
+  }
+
+  function renderStyledDiff(doc, container, detail) {
+    const text = String(detail || "");
+    const re = /(\[-[\s\S]*?-\]|\{\+[\s\S]*?\+\})/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) container.appendChild(doc.createTextNode(text.slice(last, m.index)));
+      const tok = m[0];
+      if (tok.startsWith("[-")) {
+        container.appendChild(el(doc, "span", "zcp-diff-del", tok.slice(2, -2)));
+      } else {
+        container.appendChild(el(doc, "span", "zcp-diff-ins", tok.slice(2, -2)));
+      }
+      last = m.index + tok.length;
+    }
+    if (last < text.length) container.appendChild(doc.createTextNode(text.slice(last)));
+  }
+
+  function renderScoreRing(doc, score) {
+    const s = Math.max(0, Math.min(100, Number(score) || 0));
+    const wrap = el(doc, "div", "zcp-ring");
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 44 44");
+    const circ = 2 * Math.PI * 18;
+    const bg = doc.createElementNS(SVG_NS, "circle");
+    bg.setAttribute("cx", "22");
+    bg.setAttribute("cy", "22");
+    bg.setAttribute("r", "18");
+    bg.setAttribute("fill", "none");
+    bg.setAttribute("stroke", "var(--zcp-border)");
+    bg.setAttribute("stroke-width", "4");
+    svg.appendChild(bg);
+    const fg = doc.createElementNS(SVG_NS, "circle");
+    fg.setAttribute("cx", "22");
+    fg.setAttribute("cy", "22");
+    fg.setAttribute("r", "18");
+    fg.setAttribute("fill", "none");
+    fg.setAttribute("stroke", s >= 90 ? "var(--zcp-ok)" : s >= 60 ? "var(--zcp-warn)" : "var(--zcp-bad)");
+    fg.setAttribute("stroke-width", "4");
+    fg.setAttribute("stroke-linecap", "round");
+    fg.setAttribute("stroke-dasharray", `${((circ * s) / 100).toFixed(2)} ${circ.toFixed(2)}`);
+    fg.setAttribute("transform", "rotate(-90 22 22)");
+    svg.appendChild(fg);
+    wrap.appendChild(svg);
+    wrap.appendChild(el(doc, "div", "zcp-ring-num", String(s)));
+    return wrap;
+  }
+
+  function makeTabBanner(doc, tabId) {
+    const meta = TAB_META[tabId] || TAB_META.findings;
+    const banner = el(doc, "div", "zcp-tab-banner");
+    banner.style.setProperty("--banner-accent", meta.accent);
+    const svgHost = el(doc, "div", "zcp-tab-banner-svg");
+    const markup = state.api?.renderProvenanceTabBannerSvg?.(tabId, state.theme) || "";
+    appendSafeSvg(svgHost, markup);
+    banner.appendChild(svgHost);
+    const copy = el(doc, "div", "zcp-tab-banner-copy");
+    copy.appendChild(el(doc, "span", "zcp-tab-banner-kicker", meta.kicker));
+    copy.appendChild(el(doc, "h3", "zcp-tab-banner-title", meta.title));
+    copy.appendChild(el(doc, "div", "zcp-tab-banner-desc", meta.desc));
+    banner.appendChild(copy);
+    return banner;
+  }
+
+  function getActiveBundle() {
+    return state.api?.getLastState?.() || null;
+  }
+
+  function getVisibleRows(bundle) {
+    if (!bundle || !Array.isArray(bundle.rows)) return [];
+    let rows = bundle.rows;
+    if (state.selectedFileFilter) {
+      rows = rows.filter((r) => r.filePath === state.selectedFileFilter);
+    }
+    if (state.core && typeof state.core.filterFindings === "function") {
+      rows = state.core.filterFindings(rows, state.filter);
+    }
+    const q = state.search.trim().toLowerCase();
+    if (q) {
+      rows = rows.filter((r) =>
+        [r.citation, r.title, r.text, r.detail, r.filePath, r.source]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(q))
+      );
+    }
+    return rows;
+  }
+
+  function copyToClipboard(text) {
+    try {
+      const ch = Components?.classes?.["@mozilla.org/widget/clipboardhelper;1"]?.getService(
+        Components.interfaces.nsIClipboardHelper
+      );
+      if (ch) {
+        ch.copyString(String(text || ""));
+        setStatus("Copied to clipboard.");
+        return true;
+      }
+    } catch (_) {}
+    try {
+      if (window.navigator?.clipboard?.writeText) {
+        window.navigator.clipboard.writeText(String(text || ""));
+        setStatus("Copied to clipboard.");
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function saveTextWithPicker(defaultName, content, filterLabel, filterMask) {
+    try {
+      const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+      fp.init(window.browsingContext || window, `Save ${defaultName}`, fp.modeSave);
+      fp.defaultString = defaultName;
+      if (filterLabel && filterMask) fp.appendFilter(filterLabel, filterMask);
+      fp.appendFilters(fp.filterAll);
+      const rv = await new Promise((resolve) => fp.open(resolve));
+      if (rv !== fp.returnOK && rv !== fp.returnReplace) return null;
+      await IOUtils.writeUTF8(fp.file.path, String(content || ""));
+      setStatus(`Saved ${fp.file.path}`);
+      return fp.file.path;
+    } catch (e) {
+      setStatus(`Save failed: ${e.message || e}`, "error");
+      return null;
+    }
+  }
+
+  async function loadDraftFileWithPicker() {
+    try {
+      const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+      fp.init(window.browsingContext || window, "Load Draft (.md, .txt)", fp.modeOpen);
+      fp.appendFilter("Markdown & Text (*.md; *.txt)", "*.md; *.txt");
+      fp.appendFilters(fp.filterAll);
+      const rv = await new Promise((resolve) => fp.open(resolve));
+      if (rv !== fp.returnOK || !fp.file?.path) return;
+      state.draftText = await IOUtils.readUTF8(fp.file.path);
+      state.draftLabel = fp.file.leafName || fp.file.path;
+      setStatus(`Loaded ${state.draftLabel} (${state.draftText.length} chars). Click Run Audit on Draft.`);
+    } catch (e) {
+      setStatus(`Load failed: ${e.message || e}`, "error");
+    }
+  }
+
+  function confirmNetworkRequest(payload) {
+    return new Promise((resolve) => {
+      state.modal = {
+        title: "Confirm Bare-DOI Retraction Check",
+        doiCount: payload.doiCount || 0,
+        hosts: Array.isArray(payload.hosts) ? payload.hosts : [],
+        mailto: payload.mailto || "",
+        resolve,
+      };
+      render();
+    });
+  }
+
+  async function triggerNetworkShieldCheck() {
+    const bundle = getActiveBundle();
+    const doiEntries = bundle && Array.isArray(bundle.doiEntries) ? bundle.doiEntries : [];
+    if (!doiEntries.length) {
+      setStatus("No DOIs found in the current audit. Audit a note or draft first.", "warn");
+      return;
+    }
+    setStatus(`Preparing check for ${doiEntries.length} DOI(s)…`, "warn");
+    try {
+      const res = await state.api.runNetworkShield(doiEntries, {
+        userTriggered: true,
+        onProgress: (p) => {
+          setStatus(`Checking DOIs ${p.done}/${p.total}…`, "warn");
+        },
+      });
+      if (res.cancelled) {
+        setStatus("Network retraction check cancelled. Zero requests sent.", "warn");
+        return;
+      }
+      if (!res.shield) {
+        setStatus("No network providers enabled or no valid DOIs found.", "warn");
+        return;
+      }
+      const next = state.api.getLastState();
+      if (next && next.audit) {
+        const t = res.shield.summary;
+        state.api.mergeNetworkShieldIntoState?.(res.shield);
+        setStatus(`Shield complete: ${t.retracted} retracted, ${t.concern + t.erratum} concern/erratum, ${t.preprintSuperseded} preprint upgrade(s).`);
+      } else {
+        setStatus("Retraction check finished.");
+      }
+    } catch (e) {
+      setStatus(`Retraction check failed: ${e.message || e}`, "error");
+    }
+  }
+
+  async function runAuditSelected() {
+    const sel = state.api?.getSelectedItems?.() || [];
+    if (!sel.length) {
+      setStatus("Select a Zotero note or item in the main window first.", "warn");
+      return;
+    }
+    setStatus("Auditing selected item…", "warn");
+    try {
+      const bundle = await state.api.auditNoteItem(sel[0], { openWindow: false });
+      state.selectedFileFilter = null;
+      state.selectedRowId = null;
+      state.tab = "findings";
+      if (bundle) {
+        const s = bundle.audit.summary;
+        setStatus(`Audited "${bundle.label}": score ${s.score}/100 (${s.exact} exact, ${s.wrongPage} wrong page, ${s.unverified} unverified).`);
+      }
+    } catch (e) {
+      setStatus(`Audit failed: ${e.message || e}`, "error");
+    }
+  }
+
+  async function runWriteTags() {
+    const bundle = getActiveBundle();
+    if (!bundle || !bundle.audit) {
+      setStatus("Run an audit first before writing #provenance-* tags.", "warn");
+      return;
+    }
+    const targetId = bundle.contextItemIDs && bundle.contextItemIDs[0];
+    if (targetId == null) {
+      setStatus("No Zotero note linked to this pasted draft; save a certificate note instead.", "warn");
+      return;
+    }
+    try {
+      const item = await (state.io.Zotero.Items.getAsync ? state.io.Zotero.Items.getAsync(targetId) : state.io.Zotero.Items.get(targetId));
+      const tagInfo = await state.api.applyProvenanceTagsToItem(item, bundle.audit, bundle.shield);
+      if (tagInfo) {
+        setStatus(`Applied ${tagInfo.provenanceTag} and ${tagInfo.statusTag} to "${bundle.label}".`);
+      }
+    } catch (e) {
+      setStatus(`Tag write-back failed: ${e.message || e}`, "error");
+    }
+  }
+
+  function attachResizerDrag(handle, container) {
+    handle.addEventListener("dblclick", () => {
+      state.drawerSize = state.stacked ? 210 : 360;
+      render();
+    });
+    handle.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      handle.classList.add("is-dragging");
+      const startPos = state.stacked ? ev.clientY : ev.clientX;
+      const startSize = state.drawerSize;
+      const onMove = (me) => {
+        const delta = startPos - (state.stacked ? me.clientY : me.clientX);
+        const min = state.stacked ? 120 : 240;
+        const max = state.stacked ? Math.max(240, container.clientHeight - 140) : Math.max(320, container.clientWidth - 280);
+        state.drawerSize = Math.max(min, Math.min(max, startSize + delta));
+        const drawer = container.querySelector(".zcp-evidence-drawer");
+        if (drawer) drawer.style.flexBasis = `${state.drawerSize}px`;
+      };
+      const onUp = () => {
+        handle.classList.remove("is-dragging");
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+  }
+
+  function renderFindingsTab(doc, host, bundle) {
+    host.appendChild(makeTabBanner(doc, "findings"));
+
+    if (!bundle || !bundle.audit) {
+      const card = el(doc, "div", "zcp-card");
+      card.appendChild(el(doc, "div", "zcp-empty", "No audit run yet. Select a Zotero note and click Audit Selected Note, or switch to Per-File / Notes to paste a draft or load a .md/.txt file."));
+      const btnRow = el(doc, "div", "zcp-row-actions");
+      btnRow.style.justifyContent = "center";
+      const b1 = el(doc, "button", "zcp-btn zcp-btn-cta", "Audit Selected Note");
+      b1.type = "button";
+      b1.addEventListener("click", runAuditSelected);
+      const b2 = el(doc, "button", "zcp-btn", "Paste Draft / Load File");
+      b2.type = "button";
+      b2.addEventListener("click", () => {
+        state.tab = "notes";
+        render();
+      });
+      btnRow.appendChild(b1);
+      btnRow.appendChild(b2);
+      card.appendChild(btnRow);
+      host.appendChild(card);
+      return;
+    }
+
+    const s = bundle.audit.summary || {};
+    const strip = el(doc, "div", "zcp-summary-strip");
+    strip.appendChild(renderScoreRing(doc, s.score));
+    const kpis = el(doc, "div", "zcp-kpis");
+    const addKpi = (lbl, val, color) => {
+      const k = el(doc, "div", "zcp-kpi");
+      const v = el(doc, "div", "zcp-kpi-val", String(val || 0));
+      v.style.color = color;
+      k.appendChild(v);
+      k.appendChild(el(doc, "div", "zcp-kpi-lbl", lbl));
+      kpis.appendChild(k);
+    };
+    addKpi("Exact", s.exact, "var(--zcp-ok)");
+    addKpi("Variance", s.variance, "var(--zcp-warn)");
+    addKpi("Wrong Page", s.wrongPage, "var(--zcp-warn)");
+    addKpi("Unverified", s.unverified, "var(--zcp-bad)");
+    addKpi("Missing Refs", s.missingReferences, "var(--zcp-vio)");
+    addKpi("Unavailable", s.sourceUnavailable, "var(--zcp-muted)");
+    strip.appendChild(kpis);
+    host.appendChild(strip);
+
+    // Filter pills + search + split/stack toggle
+    const allRows = bundle.rows || [];
+    const counts = state.core?.filterCounts ? state.core.filterCounts(allRows) : {};
+    const filterBar = el(doc, "div", "zcp-filter-bar");
+    const pills = el(doc, "div", "zcp-pill-group");
+    for (const f of state.core?.FILTERS || [{ id: "all", label: "All" }]) {
+      const cnt = counts[f.id] || 0;
+      const btn = el(
+        doc,
+        "button",
+        "zcp-pill" + (state.filter === f.id ? " is-active" : "") + (cnt === 0 ? " is-zero" : ""),
+        `${f.label} (${cnt})`
+      );
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        state.filter = f.id;
+        render();
+      });
+      pills.appendChild(btn);
+    }
+    if (state.selectedFileFilter) {
+      const clearF = el(doc, "button", "zcp-pill is-active", `File: ${state.selectedFileFilter} ×`);
+      clearF.type = "button";
+      clearF.addEventListener("click", () => {
+        state.selectedFileFilter = null;
+        render();
+      });
+      pills.appendChild(clearF);
+    }
+    filterBar.appendChild(pills);
+
+    const rightControls = el(doc, "div", "zcp-row-actions");
+    const search = el(doc, "input", "zcp-search");
+    search.type = "search";
+    search.placeholder = "Filter findings, citation, text…";
+    search.value = state.search;
+    search.addEventListener("input", () => {
+      state.search = search.value;
+      render();
+    });
+    const layoutBtn = el(doc, "button", "zcp-btn", state.stacked ? "Side-by-Side" : "Stacked Split");
+    layoutBtn.type = "button";
+    layoutBtn.addEventListener("click", () => {
+      state.stacked = !state.stacked;
+      state.drawerSize = state.stacked ? 210 : 360;
+      render();
+    });
+    rightControls.appendChild(search);
+    rightControls.appendChild(layoutBtn);
+    filterBar.appendChild(rightControls);
+    host.appendChild(filterBar);
+
+    const shown = getVisibleRows(bundle);
+    const split = el(doc, "div", "zcp-split" + (state.stacked ? " is-stacked" : ""));
+    const tablePane = el(doc, "div", "zcp-table-pane");
+    const tableWrap = el(doc, "div", "zcp-table-wrap");
+    const table = el(doc, "table", "zcp-table");
+    const thead = el(doc, "thead");
+    const hr = el(doc, "tr");
+    for (const h of ["Line", "Status", "Citation", "Page", "Detail", "Actions"]) {
+      hr.appendChild(el(doc, "th", "", h));
+    }
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = el(doc, "tbody");
+    if (!shown.length) {
+      const tr = el(doc, "tr");
+      const td = el(doc, "td", "zcp-empty", "No findings match this filter.");
+      td.setAttribute("colspan", "6");
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    } else {
+      for (const r of shown) {
+        const tr = el(doc, "tr", state.selectedRowId === r.id ? "is-selected-row" : "");
+        tr.addEventListener("click", () => {
+          state.selectedRowId = r.id;
+          state.drawerOpen = true;
+          render();
+        });
+        tr.appendChild(el(doc, "td", "zcp-mono", r.line ? String(r.line) : "-"));
+        const statusTd = el(doc, "td");
+        const pill = el(doc, "span", pillClassForCategory(r.category));
+        const dot = el(doc, "span", "zcp-dot");
+        dot.style.backgroundColor = dotColorForCategory(r.category);
+        pill.appendChild(dot);
+        pill.appendChild(doc.createTextNode(r.title));
+        statusTd.appendChild(pill);
+        tr.appendChild(statusTd);
+
+        tr.appendChild(el(doc, "td", "", r.citation || "-"));
+        const pgTxt = r.foundPage ? (r.claimedPage && r.claimedPage !== r.foundPage ? `${r.claimedPage} → ${r.foundPage}` : r.foundPage) : r.claimedPage || "-";
+        tr.appendChild(el(doc, "td", "zcp-mono", pgTxt));
+
+        const detTd = el(doc, "td");
+        if (state.api?.hasInlineDiffTokens?.(r.detail)) renderStyledDiff(doc, detTd, r.detail);
+        else detTd.textContent = r.detail || "";
+        tr.appendChild(detTd);
+
+        const actTd = el(doc, "td");
+        const actWrap = el(doc, "div", "zcp-row-actions");
+        if (r.attachmentID != null) {
+          const openBtn = el(doc, "button", "zcp-mini-btn", r.foundPage ? `Open PDF p. ${r.foundPage}` : "Open PDF");
+          openBtn.type = "button";
+          openBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            state.api.openPdfAtPage(r.attachmentID, r.pageIndex != null ? r.pageIndex : 0);
+          });
+          actWrap.appendChild(openBtn);
+        }
+        if (r.parentItemID != null) {
+          const selBtn = el(doc, "button", "zcp-mini-btn", "Select Item");
+          selBtn.type = "button";
+          selBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            state.api.selectZoteroItem(r.parentItemID);
+          });
+          actWrap.appendChild(selBtn);
+        }
+        actTd.appendChild(actWrap);
+        tr.appendChild(actTd);
+        tbody.appendChild(tr);
+      }
+    }
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    tablePane.appendChild(tableWrap);
+    split.appendChild(tablePane);
+
+    const activeRow = allRows.find((r) => r.id === state.selectedRowId) || shown[0] || null;
+    if (state.drawerOpen) {
+      const resizer = el(doc, "div", "zcp-resizer" + (state.stacked ? " is-horizontal" : ""));
+      resizer.setAttribute("aria-label", "Drag to resize Source Evidence drawer; double-click to reset");
+      attachResizerDrag(resizer, split);
+      split.appendChild(resizer);
+
+      const drawer = el(doc, "div", "zcp-evidence-drawer");
+      drawer.style.flexBasis = `${state.drawerSize}px`;
+      const dHead = el(doc, "div", "zcp-drawer-head");
+      dHead.appendChild(el(doc, "span", "zcp-drawer-title", `Source Evidence (${shown.length})`));
+      const collapseBtn = el(doc, "button", "zcp-mini-btn", state.stacked ? "Collapse ↓" : "Collapse →");
+      collapseBtn.type = "button";
+      collapseBtn.addEventListener("click", () => {
+        state.drawerOpen = false;
+        render();
+      });
+      dHead.appendChild(collapseBtn);
+      drawer.appendChild(dHead);
+
+      const dBody = el(doc, "div", "zcp-drawer-body");
+      if (!activeRow) {
+        dBody.appendChild(el(doc, "div", "zcp-empty", "Select a finding row to inspect quote text, inline diff, and source snippet."));
+      } else {
+        const metaRow = el(doc, "div", "zcp-row-actions");
+        const pill = el(doc, "span", pillClassForCategory(activeRow.category));
+        const dot = el(doc, "span", "zcp-dot");
+        dot.style.backgroundColor = dotColorForCategory(activeRow.category);
+        pill.appendChild(dot);
+        pill.appendChild(doc.createTextNode(activeRow.title));
+        metaRow.appendChild(pill);
+        if (activeRow.citation) metaRow.appendChild(el(doc, "span", "zcp-mono zcp-muted", activeRow.citation));
+        dBody.appendChild(metaRow);
+
+        dBody.appendChild(el(doc, "div", "zcp-field-lbl", "Draft Quotation / Entry"));
+        dBody.appendChild(el(doc, "div", "zcp-evidence-box", activeRow.text || "(empty)"));
+
+        if (activeRow.detail) {
+          dBody.appendChild(el(doc, "div", "zcp-field-lbl", "Verification Detail / Diff"));
+          const diffBox = el(doc, "div", "zcp-evidence-box");
+          if (state.api?.hasInlineDiffTokens?.(activeRow.detail)) renderStyledDiff(doc, diffBox, activeRow.detail);
+          else diffBox.textContent = activeRow.detail;
+          dBody.appendChild(diffBox);
+        }
+
+        if (activeRow.sourceSnippet) {
+          dBody.appendChild(el(doc, "div", "zcp-field-lbl", "Matched Source Text Layer"));
+          dBody.appendChild(el(doc, "div", "zcp-evidence-box", activeRow.sourceSnippet));
+        }
+
+        if (activeRow.source) {
+          dBody.appendChild(el(doc, "div", "zcp-field-lbl", "Source Origin"));
+          dBody.appendChild(el(doc, "div", "zcp-muted", activeRow.source));
+        }
+
+        const btnBar = el(doc, "div", "zcp-row-actions");
+        if (activeRow.attachmentID != null) {
+          const openBtn = el(doc, "button", "zcp-btn zcp-btn-cta", activeRow.foundPage ? `Open PDF p. ${activeRow.foundPage}` : "Open PDF");
+          openBtn.type = "button";
+          openBtn.addEventListener("click", () => state.api.openPdfAtPage(activeRow.attachmentID, activeRow.pageIndex != null ? activeRow.pageIndex : 0));
+          btnBar.appendChild(openBtn);
+        }
+        if (activeRow.parentItemID != null) {
+          const selBtn = el(doc, "button", "zcp-btn", "Select Item");
+          selBtn.type = "button";
+          selBtn.addEventListener("click", () => state.api.selectZoteroItem(activeRow.parentItemID));
+          btnBar.appendChild(selBtn);
+        }
+        if (activeRow.diff || activeRow.detail) {
+          const copyBtn = el(doc, "button", "zcp-btn", "Copy Diff");
+          copyBtn.type = "button";
+          copyBtn.addEventListener("click", () => copyToClipboard(activeRow.diff || activeRow.detail));
+          btnBar.appendChild(copyBtn);
+        }
+        dBody.appendChild(btnBar);
+      }
+      drawer.appendChild(dBody);
+      split.appendChild(drawer);
+    } else {
+      const rail = el(doc, "div", "zcp-collapsed-drawer");
+      const expand = el(doc, "button", "zcp-drawer-expand-btn", state.stacked ? "↑" : "←");
+      expand.type = "button";
+      expand.setAttribute("aria-label", "Expand Source Evidence drawer");
+      expand.addEventListener("click", () => {
+        state.drawerOpen = true;
+        render();
+      });
+      const vlbl = el(doc, "span", "zcp-drawer-vlabel", `Source Evidence (${shown.length})`);
+      vlbl.addEventListener("click", () => {
+        state.drawerOpen = true;
+        render();
+      });
+      rail.appendChild(expand);
+      rail.appendChild(vlbl);
+      split.appendChild(rail);
+    }
+
+    host.appendChild(split);
+  }
+
+  function renderShieldTab(doc, host, bundle) {
+    const scroll = el(doc, "div", "zcp-body-scroll");
+    scroll.appendChild(makeTabBanner(doc, "shield"));
+
+    const bar = el(doc, "div", "zcp-card");
+    const top = el(doc, "div", "zcp-row-actions");
+    const doiCount = bundle?.doiEntries?.length || 0;
+    const netBtn = el(doc, "button", "zcp-btn zcp-btn-cta", `Check ${doiCount} DOI(s) via Crossref + OpenAlex`);
+    netBtn.type = "button";
+    netBtn.addEventListener("click", triggerNetworkShieldCheck);
+    const localBtn = el(doc, "button", "zcp-btn", "Run Offline Zotero.Retractions Check");
+    localBtn.type = "button";
+    localBtn.addEventListener("click", async () => {
+      const sel = state.api?.getSelectedItems?.() || [];
+      if (!sel.length) {
+        setStatus("Select one or more items in Zotero first.", "warn");
+        return;
+      }
+      const res = await state.api.checkItemsShield(sel, { runNetwork: false });
+      setStatus(`Offline retraction check complete: ${res.localShield?.summary?.retracted || 0} retracted out of ${sel.length} item(s).`);
+    });
+    top.appendChild(netBtn);
+    top.appendChild(localBtn);
+    bar.appendChild(top);
+    bar.appendChild(el(doc, "div", "zcp-muted", "Privacy invariant: only bare DOIs leave your device after you confirm the modal. Zero note text, titles, or local paths are transmitted."));
+    scroll.appendChild(bar);
+
+    const shieldRows = bundle?.shield?.results || [];
+    const wrap = el(doc, "div", "zcp-table-wrap");
+    const table = el(doc, "table", "zcp-table");
+    const thead = el(doc, "thead");
+    const hr = el(doc, "tr");
+    for (const h of ["DOI / Key", "Status", "Title", "Notice / Published Upgrade", "Sources"]) hr.appendChild(el(doc, "th", "", h));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tbody = el(doc, "tbody");
+    if (!shieldRows.length) {
+      const tr = el(doc, "tr");
+      const td = el(doc, "td", "zcp-empty", "No retraction or preprint records checked yet.");
+      td.setAttribute("colspan", "5");
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    } else {
+      for (const s of shieldRows) {
+        const tr = el(doc, "tr");
+        tr.appendChild(el(doc, "td", "zcp-mono", s.doi || s.itemKey || "-"));
+        const stTd = el(doc, "td");
+        const pill = el(doc, "span", pillClassForCategory(s.status));
+        const dot = el(doc, "span", "zcp-dot");
+        dot.style.backgroundColor = dotColorForCategory(s.status);
+        pill.appendChild(dot);
+        pill.appendChild(doc.createTextNode(s.status));
+        stTd.appendChild(pill);
+        tr.appendChild(stTd);
+        tr.appendChild(el(doc, "td", "", s.title || ""));
+        const topFlag = s.flags && s.flags[0];
+        const det = topFlag
+          ? topFlag.publishedDoi
+            ? `Published as ${topFlag.publishedDoi}`
+            : topFlag.noticeDoi
+            ? `Notice ${topFlag.noticeDoi}${topFlag.date ? " (" + topFlag.date + ")" : ""}`
+            : topFlag.detail || ""
+          : s.label || "";
+        tr.appendChild(el(doc, "td", "", det));
+        tr.appendChild(
+          el(
+            doc,
+            "td",
+            "zcp-muted zcp-mono",
+            Object.entries(s.sources || {})
+              .map(([k, v]) => `${k}:${v}`)
+              .join(" ")
+          )
+        );
+        tbody.appendChild(tr);
+      }
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    scroll.appendChild(wrap);
+    host.appendChild(scroll);
+  }
+
+  function renderNotesTab(doc, host, bundle) {
+    const scroll = el(doc, "div", "zcp-body-scroll");
+    scroll.appendChild(makeTabBanner(doc, "notes"));
+
+    const intake = el(doc, "div", "zcp-card");
+    intake.appendChild(el(doc, "div", "zcp-field-lbl", `External Draft Input (${state.draftLabel})`));
+    const ta = el(doc, "textarea", "zcp-textarea");
+    ta.placeholder = "Paste Markdown, plain text, or Word/Google Docs draft text containing citations, quotes, and a ## References section…";
+    ta.value = state.draftText;
+    ta.addEventListener("input", () => {
+      state.draftText = ta.value;
+    });
+    intake.appendChild(ta);
+
+    const btns = el(doc, "div", "zcp-row-actions");
+    const runBtn = el(doc, "button", "zcp-btn zcp-btn-cta", "Run Audit on Draft");
+    runBtn.type = "button";
+    runBtn.addEventListener("click", async () => {
+      if (!state.draftText.trim()) {
+        setStatus("Paste draft text or load a .md/.txt file first.", "warn");
+        return;
+      }
+      setStatus("Auditing draft against Zotero library…", "warn");
+      const res = await state.api.runAuditForMarkdown(state.draftText, {
+        label: state.draftLabel || "Pasted Draft",
+        key: `draft:${state.draftLabel || "pasted"}`,
+      });
+      state.selectedFileFilter = null;
+      state.tab = "findings";
+      setStatus(`Draft audit complete: score ${res.audit.summary.score}/100.`);
+    });
+    const loadBtn = el(doc, "button", "zcp-btn", "Load .md / .txt File…");
+    loadBtn.type = "button";
+    loadBtn.addEventListener("click", loadDraftFileWithPicker);
+    const sampleBtn = el(doc, "button", "zcp-btn", "Load Sample Synthetic Draft");
+    sampleBtn.type = "button";
+    sampleBtn.addEventListener("click", () => {
+      state.draftText = SAMPLE_DRAFT;
+      state.draftLabel = "Sample Synthetic Draft";
+      render();
+    });
+    btns.appendChild(runBtn);
+    btns.appendChild(loadBtn);
+    btns.appendChild(sampleBtn);
+    intake.appendChild(btns);
+    scroll.appendChild(intake);
+
+    const files = bundle?.audit?.files || [];
+    if (files.length) {
+      const wrap = el(doc, "div", "zcp-table-wrap");
+      const table = el(doc, "table", "zcp-table");
+      const thead = el(doc, "thead");
+      const hr = el(doc, "tr");
+      for (const h of ["Note / File", "Score", "Exact", "Variance", "Wrong Page", "Unverified"]) hr.appendChild(el(doc, "th", "", h));
+      thead.appendChild(hr);
+      table.appendChild(thead);
+      const tbody = el(doc, "tbody");
+      for (const f of files) {
+        const tr = el(doc, "tr");
+        tr.addEventListener("click", () => {
+          state.selectedFileFilter = f.path;
+          state.tab = "findings";
+          render();
+        });
+        tr.appendChild(el(doc, "td", "", f.path));
+        const sc = f.summary?.score ?? 100;
+        const scTd = el(doc, "td");
+        scTd.appendChild(el(doc, "span", sc >= 90 ? "zcp-cell-pill is-ok" : sc >= 60 ? "zcp-cell-pill is-outdated" : "zcp-cell-pill is-retracted", `${sc}/100`));
+        tr.appendChild(scTd);
+        tr.appendChild(el(doc, "td", "zcp-mono", String(f.summary?.exact || 0)));
+        tr.appendChild(el(doc, "td", "zcp-mono", String(f.summary?.variance || 0)));
+        tr.appendChild(el(doc, "td", "zcp-mono", String(f.summary?.wrongPage || 0)));
+        tr.appendChild(el(doc, "td", "zcp-mono", String(f.summary?.unverified || 0)));
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      scroll.appendChild(wrap);
+    }
+
+    host.appendChild(scroll);
+  }
+
+  function renderCertificatesTab(doc, host, bundle) {
+    const scroll = el(doc, "div", "zcp-body-scroll");
+    scroll.appendChild(makeTabBanner(doc, "certificates"));
+
+    if (!bundle || !bundle.audit) {
+      const card = el(doc, "div", "zcp-card");
+      card.appendChild(el(doc, "div", "zcp-empty", "Run an audit first to generate Zotero Note, standalone OLED HTML, formula-safe CSV, or Markdown certificates."));
+      host.appendChild(card);
+      return;
+    }
+
+    const slug = state.api.sanitizeFileName(bundle.label || "Provenance_Audit");
+    const date = new Date().toISOString().slice(0, 10);
+    const grid = el(doc, "div", "zcp-card-grid");
+
+    const addActionCard = (title, desc, btnLabel, cls, onClick) => {
+      const c = el(doc, "div", "zcp-card");
+      c.appendChild(el(doc, "strong", "", title));
+      c.appendChild(el(doc, "div", "zcp-muted", desc));
+      const b = el(doc, "button", `zcp-btn ${cls || ""}`, btnLabel);
+      b.type = "button";
+      b.addEventListener("click", onClick);
+      c.appendChild(b);
+      grid.appendChild(c);
+    };
+
+    addActionCard(
+      "Zotero Certificate Note",
+      "Saves a #citation-provenance HTML note with true-color dots and clickable zotero://open-pdf/ links into your Provenance Reports collection.",
+      "Save Zotero Note",
+      "zcp-btn-ok",
+      async () => {
+        try {
+          await state.api.saveCertificateAsZoteroNote(bundle);
+          setStatus("Saved #citation-provenance certificate note to Zotero.");
+        } catch (e) {
+          setStatus(`Failed to save Zotero note: ${e.message || e}`, "error");
+        }
+      }
+    );
+
+    addActionCard(
+      "Standalone OLED HTML Report",
+      "Single-file #05070a dark-default certificate with Light/Dark/Print support and zero external CDNs.",
+      "Export .html",
+      "zcp-btn-cta",
+      () => saveTextWithPicker(`Provenance Certificate - ${slug} ${date}.html`, state.api.buildStandaloneCertificateHtml(bundle, { title: bundle.label, date }), "HTML (*.html)", "*.html")
+    );
+
+    addActionCard(
+      "Formula-Safe CSV Export",
+      "Spreadsheet-hardened findings matrix matching the Obsidian plugin column schema.",
+      "Export .csv",
+      "",
+      () => saveTextWithPicker(`Provenance Certificate - ${slug} ${date}.csv`, state.api.buildCertificateCsv(bundle), "CSV (*.csv)", "*.csv")
+    );
+
+    addActionCard(
+      "Markdown Certificate",
+      "Portable Markdown report compatible with Obsidian vaults and dissertation appendices.",
+      "Export .md",
+      "",
+      () => saveTextWithPicker(`Provenance Certificate - ${slug} ${date}.md`, state.api.buildCertificateMarkdown(bundle, { note: bundle.label, date }), "Markdown (*.md)", "*.md")
+    );
+
+    addActionCard(
+      "Tag Write-Back",
+      "Applies #citation-provenance and exactly one #provenance-* status tag (replacing prior status tags).",
+      "Write #provenance-* Tags",
+      "",
+      runWriteTags
+    );
+
+    scroll.appendChild(grid);
+
+    const prevCard = el(doc, "div", "zcp-card");
+    const prevHead = el(doc, "div", "zcp-row-actions");
+    prevHead.style.justifyContent = "space-between";
+    prevHead.appendChild(el(doc, "div", "zcp-field-lbl", "Markdown Certificate Preview"));
+    const md = state.api.buildCertificateMarkdown(bundle, { note: bundle.label, date });
+    const copyMd = el(doc, "button", "zcp-mini-btn", "Copy Markdown");
+    copyMd.type = "button";
+    copyMd.addEventListener("click", () => copyToClipboard(md));
+    prevHead.appendChild(copyMd);
+    prevCard.appendChild(prevHead);
+    prevCard.appendChild(el(doc, "pre", "zcp-pre", md));
+    scroll.appendChild(prevCard);
+    host.appendChild(scroll);
+  }
+
+  function renderModal(doc, root) {
+    if (!state.modal) return;
+    const m = state.modal;
+    const overlay = el(doc, "div", "zcp-modal-overlay");
+    const card = el(doc, "div", "zcp-modal-card");
+    card.appendChild(el(doc, "h3", "zcp-modal-title", m.title));
+    card.appendChild(
+      el(
+        doc,
+        "p",
+        "",
+        `Send ${m.doiCount} bare DOI(s) to ${m.hosts.join(" and ")}${m.mailto ? ` (mailto: ${m.mailto})` : ""}?`
+      )
+    );
+    card.appendChild(
+      el(
+        doc,
+        "div",
+        "zcp-muted",
+        "Only bare DOIs are transmitted. Zero note text, titles, quotes, or local file paths leave your computer."
+      )
+    );
+    const acts = el(doc, "div", "zcp-modal-actions");
+    const cancel = el(doc, "button", "zcp-btn", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => {
+      const done = m.resolve;
+      state.modal = null;
+      render();
+      done(false);
+    });
+    const ok = el(doc, "button", "zcp-btn zcp-btn-cta", `Check ${m.doiCount} DOI(s)`);
+    ok.type = "button";
+    ok.addEventListener("click", () => {
+      const done = m.resolve;
+      state.modal = null;
+      render();
+      done(true);
+    });
+    acts.appendChild(cancel);
+    acts.appendChild(ok);
+    card.appendChild(acts);
+    overlay.appendChild(card);
+    root.appendChild(overlay);
+  }
+
+  function render() {
+    const root = document.getElementById("zcp-root");
+    if (!root) return;
+    const doc = root.ownerDocument || document;
+    root.setAttribute("data-theme", state.theme);
+    doc.documentElement.style.background = state.theme === "light" ? "#f8fafc" : "#05070a";
+    doc.documentElement.style.colorScheme = state.theme;
+    clearNode(root);
+
+    const bundle = getActiveBundle();
+
+    // Header bar
+    const header = el(doc, "header", "zcp-header");
+    const brand = el(doc, "div", "zcp-brand");
+    const logoHost = el(doc, "div", "zcp-logo-host");
+    appendSafeSvg(logoHost, state.api?.renderProvenanceLogoBentoSvg?.(state.theme) || "");
+    brand.appendChild(logoHost);
+    const titleWrap = el(doc, "div", "zcp-title-wrap");
+    titleWrap.appendChild(el(doc, "h1", "zcp-title", "Citation Provenance Auditor"));
+    const scopeTxt = bundle && bundle.label ? `Active: ${bundle.label}` : "Layer 4 · Offline-First Verbatim Quote & Retraction Workspace";
+    titleWrap.appendChild(el(doc, "div", "zcp-subtitle", scopeTxt));
+    brand.appendChild(titleWrap);
+    header.appendChild(brand);
+
+    const actions = el(doc, "div", "zcp-actions");
+    const btnAudit = el(doc, "button", "zcp-btn zcp-btn-cta", "Audit Selected Note");
+    btnAudit.type = "button";
+    btnAudit.addEventListener("click", runAuditSelected);
+    const btnDraft = el(doc, "button", "zcp-btn", "Paste Draft / File…");
+    btnDraft.type = "button";
+    btnDraft.addEventListener("click", () => {
+      state.tab = "notes";
+      render();
+    });
+    const btnShield = el(doc, "button", "zcp-btn", "Check Retractions");
+    btnShield.type = "button";
+    btnShield.addEventListener("click", () => {
+      state.tab = "shield";
+      render();
+    });
+    const btnTheme = el(doc, "button", "zcp-btn", state.theme === "dark" ? "Light" : "Dark");
+    btnTheme.type = "button";
+    btnTheme.addEventListener("click", () => {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      state.api?.setPref?.("window.theme", state.theme);
+      render();
+    });
+    const btnPrefs = el(doc, "button", "zcp-btn", "Settings");
+    btnPrefs.type = "button";
+    btnPrefs.addEventListener("click", () => state.api?.openPreferencesPane?.());
+    actions.appendChild(btnAudit);
+    actions.appendChild(btnDraft);
+    actions.appendChild(btnShield);
+    actions.appendChild(btnTheme);
+    actions.appendChild(btnPrefs);
+    header.appendChild(actions);
+    root.appendChild(header);
+
+    if (state.statusMsg) {
+      const banner = el(doc, "div", "zcp-status-banner" + (state.statusKind === "warn" ? " is-warn" : state.statusKind === "error" ? " is-error" : ""));
+      banner.appendChild(el(doc, "span", "", state.statusMsg));
+      const dismiss = el(doc, "button", "zcp-mini-btn", "×");
+      dismiss.type = "button";
+      dismiss.addEventListener("click", () => {
+        state.statusMsg = "";
+        render();
+      });
+      banner.appendChild(dismiss);
+      root.appendChild(banner);
+    }
+
+    // Recessed tab tray
+    const navRow = el(doc, "div", "zcp-nav-row");
+    const tabs = el(doc, "div", "zcp-tabs");
+    for (const [id, meta] of Object.entries(TAB_META)) {
+      const tb = el(doc, "button", "zcp-tab-btn" + (state.tab === id ? " is-active" : ""), meta.label);
+      tb.type = "button";
+      tb.addEventListener("click", () => {
+        state.tab = id;
+        render();
+      });
+      tabs.appendChild(tb);
+    }
+    navRow.appendChild(tabs);
+    const cacheStats = state.api?.getCacheStats?.();
+    if (cacheStats) {
+      navRow.appendChild(el(doc, "span", "zcp-muted zcp-mono", `LRU ${cacheStats.sourceEntries}/24 · Cached DOIs ${cacheStats.shieldDois}`));
+    }
+    root.appendChild(navRow);
+
+    if (state.tab === "shield") renderShieldTab(doc, root, bundle);
+    else if (state.tab === "notes") renderNotesTab(doc, root, bundle);
+    else if (state.tab === "certificates") renderCertificatesTab(doc, root, bundle);
+    else renderFindingsTab(doc, root, bundle);
+
+    renderModal(doc, root);
+  }
+
+  window.CitationProvenanceUI = {
+    init() {
+      const io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+      state.io = io;
+      state.api = io.api || (io.Zotero && io.Zotero.CitationProvenance && io.Zotero.CitationProvenance.api) || null;
+      state.core = io.core || (typeof CitationProvenanceCore !== "undefined" ? CitationProvenanceCore : null);
+      state.theme = state.api?.getPref?.("window.theme", "dark") === "light" ? "light" : "dark";
+      if (io.initialTab && TAB_META[io.initialTab]) state.tab = io.initialTab;
+      if (state.api?.onStateChange) {
+        state.unsubState = state.api.onStateChange(() => render());
+      }
+      render();
+    },
+    setTab(tabId) {
+      if (TAB_META[tabId]) state.tab = tabId;
+    },
+    confirmNetworkRequest,
+    render,
+    cleanup() {
+      if (typeof state.unsubState === "function") {
+        try {
+          state.unsubState();
+        } catch (_) {}
+        state.unsubState = null;
+      }
+    },
+  };
+})();

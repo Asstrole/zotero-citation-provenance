@@ -1,0 +1,16 @@
+citation-provenance-item-audit-note =
+    .label = 🛡️ Audit Note for Citation Provenance
+citation-provenance-item-check-shield =
+    .label = 🛡️ Check Item Retractions & Preprint Status
+citation-provenance-collection-audit =
+    .label = 🛡️ Audit Collection Notes for Citation Provenance
+citation-provenance-tools-audit-draft =
+    .label = 🛡️ Citation Provenance Auditor — Audit Pasted Draft or File…
+citation-provenance-tools-open-window =
+    .label = 🛡️ Citation Provenance Auditor: Open Audit Workspace…
+citation-provenance-tools-settings =
+    .label = Citation Provenance Auditor Settings…
+citation-provenance-pane-header =
+    .label = 🛡️ Provenance Shield
+citation-provenance-pane-sidenav =
+    .tooltiptext = 🛡️ Provenance Shield — Citation Audit & Retraction Status
