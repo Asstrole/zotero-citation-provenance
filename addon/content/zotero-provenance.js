@@ -2689,6 +2689,39 @@
       return out;
     }
 
+    async function applyNotePageQuickFix(bundle, row) {
+      if (!bundle || !row || !row.claimedPage || !row.foundPage || String(row.claimedPage) === String(row.foundPage)) {
+        return { ok: false, reason: "No mismatched page locator on this row." };
+      }
+      const targetId = Array.isArray(bundle.contextItemIDs) ? bundle.contextItemIDs[0] : null;
+      if (targetId == null) {
+        return { ok: false, reason: "Quick-Fix applies to Zotero Notes; for external drafts, update the manuscript file directly." };
+      }
+      const item = await getItemById(targetId);
+      if (!item || getItemTypeName(item, zotero) !== "note") {
+        return { ok: false, reason: "Audited target is not an editable Zotero Note." };
+      }
+      const rawHtml = String(typeof item.getNote === "function" ? item.getNote() : item.noteHtml || "");
+      const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const cp = esc(String(row.claimedPage).trim());
+      const fp = String(row.foundPage).trim();
+      const locRe = new RegExp(`(\\bpp?\\.\\s*)${cp}\\b`, "i");
+      let nextHtml = rawHtml;
+      if (locRe.test(rawHtml)) {
+        nextHtml = rawHtml.replace(locRe, `$1${fp}`);
+      } else {
+        const colonRe = new RegExp(`(:\\s*)${cp}(\\b|\\)|\\])`);
+        if (colonRe.test(rawHtml)) nextHtml = rawHtml.replace(colonRe, `$1${fp}$2`);
+      }
+      if (nextHtml === rawHtml) {
+        return { ok: false, reason: `Could not locate "p. ${row.claimedPage}" unambiguously in note HTML.` };
+      }
+      item.setNote(nextHtml);
+      await item.saveTx();
+      const updated = await auditNoteItem(item, { openWindow: false });
+      return { ok: true, bundle: updated, label: `p. ${row.claimedPage} → p. ${fp}` };
+    }
+
     async function saveCertificateAsZoteroNote(bundle = lastAuditState, opts = {}) {
       if (!bundle || !bundle.audit) return null;
       let libID = opts.libraryID || bundle.libraryID || getActiveLibraryID();
@@ -4050,6 +4083,7 @@
       checkItemsShield,
       applyProvenanceTagsToItem,
       saveCertificateAsZoteroNote,
+      applyNotePageQuickFix,
       scrubCertificateTextForIrbFailClosed,
       buildZoteroCertificateNoteHtml: (bundle, meta) => buildZoteroCertificateNoteHtml(bundle, meta, core),
       buildStandaloneCertificateHtml: (bundle, meta) => buildStandaloneCertificateHtml(bundle, meta, core),
@@ -4101,6 +4135,20 @@
       async onMainWindowLoad(win) {
         injectFtl(win);
         if (!registeredMenuIds.length) addXulFallbackMenus(win);
+        try {
+          const pgz =
+            win?.AporiaPipelineGuideZotero ||
+            (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+            Zotero?.AporiaPipelineGuideZotero;
+          if (pgz && typeof pgz.bindF4DoctorShortcut === "function" && win?.document) {
+            pgz.bindF4DoctorShortcut(win, win.document, {
+              cssUri: (typeof rootURI === "string" ? rootURI : "chrome://citation-provenance/content/") + "content/pipeline-guide-zotero.css",
+              stageId: "l4",
+              sourcePluginId: "zotero-citation-provenance@asstrole",
+              sourcePluginName: "Citation Provenance Auditor (Zotero)",
+            });
+          }
+        } catch (_) {}
       },
       async onMainWindowUnload(win) {
         try {

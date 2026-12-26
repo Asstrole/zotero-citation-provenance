@@ -478,29 +478,72 @@
     }
 
     const s = bundle.audit.summary || {};
-    const strip = el(doc, "div", "zcp-summary-strip");
-    strip.appendChild(renderScoreRing(doc, s.score));
-    const kpis = el(doc, "div", "zcp-kpis");
-    const addKpi = (lbl, val, color) => {
-      const k = el(doc, "div", "zcp-kpi");
-      const v = el(doc, "div", "zcp-kpi-val", String(val || 0));
-      v.style.color = color;
-      k.appendChild(v);
-      k.appendChild(el(doc, "div", "zcp-kpi-lbl", lbl));
-      kpis.appendChild(k);
-    };
-    addKpi("Exact", s.exact, "var(--zcp-ok)");
-    addKpi("Variance", s.variance, "var(--zcp-warn)");
-    addKpi("Wrong Page", s.wrongPage, "var(--zcp-warn)");
-    addKpi("Unverified", s.unverified, "var(--zcp-bad)");
-    addKpi("Missing Refs", s.missingReferences, "var(--zcp-vio)");
-    addKpi("Unavailable", s.sourceUnavailable, "var(--zcp-muted)");
-    strip.appendChild(kpis);
-    host.appendChild(strip);
-
-    // Filter pills + search + split/stack toggle
     const allRows = bundle.rows || [];
     const counts = state.core?.filterCounts ? state.core.filterCounts(allRows) : {};
+    const scoreNum = Math.max(0, Math.min(100, Number(s.score) ?? 100));
+    const litSegs = Math.max(0, Math.min(10, Math.round(scoreNum / 10)));
+
+    // Forensic Score Ring + 10-Segment Illuminated Integrity Bar + 8-Lamp Avionics Annunciator Bezel (1:1 parity with Obsidian AuditView)
+    const bezel = el(doc, "div", "zcp-annun-bezel");
+    const topGauge = el(doc, "div", "zcp-annun-top");
+    topGauge.appendChild(renderScoreRing(doc, scoreNum));
+    const segCol = el(doc, "div", "zcp-seg-col");
+    const segHead = el(doc, "div", "zcp-seg-head");
+    segHead.appendChild(el(doc, "span", "zcp-annun-kicker", "FORENSIC CITATION INTEGRITY METER"));
+    segHead.appendChild(el(doc, "span", "zcp-seg-readout", `${scoreNum}/100 · ${allRows.length} FINDING${allRows.length === 1 ? "" : "S"}`));
+    segCol.appendChild(segHead);
+    const segBar = el(doc, "div", "zcp-seg-meter");
+    const segTone = scoreNum >= 90 ? "is-ok" : scoreNum >= 60 ? "is-warn" : "is-bad";
+    for (let si = 0; si < 10; si++) {
+      segBar.appendChild(el(doc, "span", "zcp-seg-cell" + (si < litSegs ? " is-lit " + segTone : "")));
+    }
+    segCol.appendChild(segBar);
+    topGauge.appendChild(segCol);
+    bezel.appendChild(topGauge);
+
+    const retrCount = counts.retractions || s.retracted || 0;
+    const noPageCount = counts.nopage || s.missingPageLocator || 0;
+    const orphanCount = counts.orphans || s.orphanReferences || 0;
+    const lampDefs = [
+      { id: "verified", lbl: "EXACT MATCH", val: String(s.exact || 0), tone: (s.exact || 0) > 0 ? "is-ok" : "is-muted" },
+      { id: "variance", lbl: "VARIANCE DIFF", val: String(s.variance || 0), tone: (s.variance || 0) > 0 ? "is-warn" : "is-ok" },
+      { id: "page", lbl: "WRONG PAGE", val: String(s.wrongPage || 0), tone: (s.wrongPage || 0) > 0 ? "is-warn" : "is-ok" },
+      { id: "nopage", lbl: "NO PAGE #", val: String(noPageCount), tone: noPageCount > 0 ? "is-warn" : "is-ok" },
+      { id: "unverified", lbl: "UNVERIFIED", val: String(s.unverified || 0), tone: (s.unverified || 0) > 0 ? "is-bad" : "is-ok" },
+      { id: "missing", lbl: "MISSING REFS", val: String(s.missingReferences || 0), tone: (s.missingReferences || 0) > 0 ? "is-vio" : "is-ok" },
+      { id: "orphans", lbl: "ORPHAN REFS", val: String(orphanCount), tone: orphanCount > 0 ? "is-vio" : "is-ok" },
+      {
+        id: "retractions",
+        lbl: "DOI SHIELD",
+        val: bundle.shield ? (retrCount > 0 ? `${retrCount} FLAG` : "CLEAN") : "STANDBY",
+        tone: retrCount > 0 ? "is-bad" : bundle.shield ? "is-ok" : "is-muted",
+      },
+    ];
+    const lampGrid = el(doc, "div", "zcp-lamp-grid");
+    for (const ld of lampDefs) {
+      const isSel = state.filter === ld.id;
+      const lamp = el(doc, "button", `zcp-lamp ${ld.tone}${isSel ? " is-selected" : ""}`);
+      lamp.type = "button";
+      lamp.title = `Click to filter by ${ld.lbl} (click again for All)`;
+      const lTop = el(doc, "div", "zcp-lamp-top");
+      lTop.appendChild(el(doc, "span", `zcp-lamp-led ${ld.tone}`));
+      lTop.appendChild(el(doc, "span", "zcp-lamp-val", ld.val));
+      lamp.appendChild(lTop);
+      lamp.appendChild(el(doc, "div", "zcp-lamp-lbl", ld.lbl));
+      lamp.addEventListener("click", () => {
+        if (ld.id === "retractions" && !bundle.shield && !retrCount) {
+          state.tab = "shield";
+        } else {
+          state.filter = state.filter === ld.id ? "all" : ld.id;
+        }
+        render();
+      });
+      lampGrid.appendChild(lamp);
+    }
+    bezel.appendChild(lampGrid);
+    host.appendChild(bezel);
+
+    // Filter pills + search + split/stack toggle
     const filterBar = el(doc, "div", "zcp-filter-bar");
     const pills = el(doc, "div", "zcp-pill-group");
     for (const f of state.core?.FILTERS || [{ id: "all", label: "All" }]) {
@@ -599,6 +642,28 @@
 
         const actTd = el(doc, "td");
         const actWrap = el(doc, "div", "zcp-row-actions");
+        const canFixPage = Boolean(
+          !state.demoBundle &&
+          (r.status === "wrong-page" || r.category === "page") &&
+          r.claimedPage &&
+          r.foundPage &&
+          String(r.claimedPage) !== String(r.foundPage) &&
+          Array.isArray(bundle.contextItemIDs) &&
+          bundle.contextItemIDs.length > 0 &&
+          typeof state.api?.applyNotePageQuickFix === "function"
+        );
+        if (canFixPage) {
+          const fixBtn = el(doc, "button", "zcp-mini-btn", `⚡ Fix → p. ${r.foundPage}`);
+          fixBtn.type = "button";
+          fixBtn.title = `Surgically update page locator p. ${r.claimedPage} → p. ${r.foundPage} in Zotero Note`;
+          fixBtn.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const res = await state.api.applyNotePageQuickFix(bundle, r);
+            if (res && res.ok) setStatus(`Applied Quick-Fix (${res.label}) in Zotero Note.`);
+            else setStatus((res && res.reason) || "Quick-Fix unavailable for this finding.", "warn");
+          });
+          actWrap.appendChild(fixBtn);
+        }
         if (r.attachmentID != null) {
           const openBtn = el(doc, "button", "zcp-mini-btn", r.foundPage ? `Open PDF p. ${r.foundPage}` : "Open PDF");
           openBtn.type = "button";
@@ -683,6 +748,26 @@
         }
 
         const btnBar = el(doc, "div", "zcp-row-actions");
+        const canFixDrawerPage = Boolean(
+          !state.demoBundle &&
+          (activeRow.status === "wrong-page" || activeRow.category === "page") &&
+          activeRow.claimedPage &&
+          activeRow.foundPage &&
+          String(activeRow.claimedPage) !== String(activeRow.foundPage) &&
+          Array.isArray(bundle.contextItemIDs) &&
+          bundle.contextItemIDs.length > 0 &&
+          typeof state.api?.applyNotePageQuickFix === "function"
+        );
+        if (canFixDrawerPage) {
+          const fixBtn = el(doc, "button", "zcp-btn zcp-btn-ok", `⚡ Fix → p. ${activeRow.foundPage}`);
+          fixBtn.type = "button";
+          fixBtn.addEventListener("click", async () => {
+            const res = await state.api.applyNotePageQuickFix(bundle, activeRow);
+            if (res && res.ok) setStatus(`Applied Quick-Fix (${res.label}) in Zotero Note.`);
+            else setStatus((res && res.reason) || "Quick-Fix unavailable for this finding.", "warn");
+          });
+          btnBar.appendChild(fixBtn);
+        }
         if (activeRow.attachmentID != null) {
           const openBtn = el(doc, "button", "zcp-btn zcp-btn-cta", activeRow.foundPage ? `Open PDF p. ${activeRow.foundPage}` : "Open PDF");
           openBtn.type = "button";
@@ -967,6 +1052,55 @@
       runWriteTags
     );
 
+    const stageBundleInShareKit = async () => {
+      try {
+        const z = (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+        const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
+        if (typeof stageFn !== "function") {
+          setStatus("Enable Taxonomy Triage to stage Provenance Certificates into the Colleague Share Kit Cart.", "warn");
+          return;
+        }
+        let rawMd = state.api.buildCertificateMarkdown(bundle, { note: bundle.label, date });
+        let rawCsv = state.api.buildCertificateCsv(bundle);
+        if (typeof state.api.scrubCertificateTextForIrbFailClosed === "function") {
+          rawMd = await state.api.scrubCertificateTextForIrbFailClosed(rawMd);
+          rawCsv = await state.api.scrubCertificateTextForIrbFailClosed(rawCsv);
+        }
+        await stageFn(
+          [
+            {
+              id: `ext_prov_md_${slug}_${date}`,
+              title: `Provenance Certificate (.md) — ${bundle.label || slug}`,
+              fileName: `Provenance_Certificate_${slug}_${date}.md`,
+              ext: ".md",
+              content: rawMd,
+              tags: ["#citation-provenance", "#provenance-certificate"],
+            },
+            {
+              id: `ext_prov_csv_${slug}_${date}`,
+              title: `Provenance Matrix (.csv) — ${bundle.label || slug}`,
+              fileName: `Provenance_Certificate_${slug}_${date}.csv`,
+              ext: ".csv",
+              content: rawCsv,
+              tags: ["#citation-provenance", "#provenance-certificate"],
+            },
+          ],
+          { parentWin: window, openShareTab: true }
+        );
+        setStatus("Staged .md and .csv Provenance Certificates into Colleague Share Kit Cart.");
+      } catch (e) {
+        setStatus(`Share Kit staging failed: ${e.message || e}`, "error");
+      }
+    };
+
+    addActionCard(
+      "Colleague Share Kit Cart",
+      "Stages privacy-scrubbed Markdown (.md) and formula-safe CSV (.csv) Provenance Certificates directly into Command Center → Share & Diff.",
+      "🎁 + Share Kit",
+      "zcp-btn-cta",
+      stageBundleInShareKit
+    );
+
     scroll.appendChild(grid);
 
     const prevCard = el(doc, "div", "zcp-card");
@@ -1125,11 +1259,62 @@
     const btnAudit = el(doc, "button", "zcp-btn zcp-btn-cta", "Audit Selected Note");
     btnAudit.type = "button";
     btnAudit.addEventListener("click", runAuditSelected);
-    const btnDraft = el(doc, "button", "zcp-btn", "Paste Draft / File…");
+    const btnDraft = el(doc, "button", "zcp-btn", "📄 Draft / .docx / .odt…");
     btnDraft.type = "button";
+    btnDraft.setAttribute("title", "Audit pasted Markdown or load a local Word (.docx) or LibreOffice (.odt) manuscript");
     btnDraft.addEventListener("click", () => {
       state.tab = "notes";
       render();
+    });
+    const btnShareKit = el(doc, "button", "zcp-btn", "🎁 + Share Kit");
+    btnShareKit.type = "button";
+    btnShareKit.setAttribute("title", "Export .md and .csv Provenance Certificates and stage directly into the Colleague Share Kit Cart");
+    btnShareKit.addEventListener("click", async () => {
+      const cur = getActiveBundle();
+      if (!cur || !cur.audit) {
+        setStatus("Run an audit or Demo Audit first before staging certificates into Share Kit.", "warn");
+        return;
+      }
+      const z = (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+      const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
+      if (typeof stageFn !== "function") {
+        setStatus("Enable Taxonomy Triage to stage Provenance Certificates into the Colleague Share Kit Cart.", "warn");
+        return;
+      }
+      try {
+        const slug = state.api.sanitizeFileName(cur.label || "Provenance_Audit");
+        const date = new Date().toISOString().slice(0, 10);
+        let rawMd = state.api.buildCertificateMarkdown(cur, { note: cur.label, date });
+        let rawCsv = state.api.buildCertificateCsv(cur);
+        if (typeof state.api.scrubCertificateTextForIrbFailClosed === "function") {
+          rawMd = await state.api.scrubCertificateTextForIrbFailClosed(rawMd);
+          rawCsv = await state.api.scrubCertificateTextForIrbFailClosed(rawCsv);
+        }
+        await stageFn(
+          [
+            {
+              id: `ext_prov_md_${slug}_${date}`,
+              title: `Provenance Certificate (.md) — ${cur.label || slug}`,
+              fileName: `Provenance_Certificate_${slug}_${date}.md`,
+              ext: ".md",
+              content: rawMd,
+              tags: ["#citation-provenance", "#provenance-certificate"],
+            },
+            {
+              id: `ext_prov_csv_${slug}_${date}`,
+              title: `Provenance Matrix (.csv) — ${cur.label || slug}`,
+              fileName: `Provenance_Certificate_${slug}_${date}.csv`,
+              ext: ".csv",
+              content: rawCsv,
+              tags: ["#citation-provenance", "#provenance-certificate"],
+            },
+          ],
+          { parentWin: window, openShareTab: true }
+        );
+        setStatus("Staged .md and .csv Provenance Certificates into Colleague Share Kit Cart.");
+      } catch (e) {
+        setStatus(`Share Kit staging failed: ${e.message || e}`, "error");
+      }
     });
     const btnDemo = el(doc, "button", "zcp-btn", state.demoBundle ? "Exit Demo" : "🧪 Demo Audit");
     btnDemo.type = "button";
@@ -1198,6 +1383,7 @@
     actions.appendChild(btnDraft);
     actions.appendChild(btnDemo);
     actions.appendChild(btnShield);
+    actions.appendChild(btnShareKit);
     actions.appendChild(btnTheme);
     actions.appendChild(btnPrefs);
 

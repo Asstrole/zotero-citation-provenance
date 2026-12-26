@@ -119,6 +119,161 @@ window#zcp-audit-window {
   min-width: 0;
 }
 
+.zcp-annun-bezel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--zcp-surface);
+  border: 1px solid var(--zcp-border);
+  flex-shrink: 0;
+}
+
+.zcp-annun-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.zcp-seg-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.zcp-seg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zcp-annun-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--zcp-muted);
+}
+
+.zcp-seg-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 750;
+  color: var(--zcp-fg-strong);
+}
+
+.zcp-seg-meter {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+}
+
+.zcp-seg-cell {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--zcp-surface-2);
+  border: 1px solid var(--zcp-border);
+}
+
+.zcp-seg-cell.is-lit.is-ok {
+  background: var(--zcp-ok);
+  border-color: var(--zcp-ok-bd);
+}
+
+.zcp-seg-cell.is-lit.is-warn {
+  background: var(--zcp-warn);
+  border-color: var(--zcp-warn-bd);
+}
+
+.zcp-seg-cell.is-lit.is-bad {
+  background: var(--zcp-bad);
+  border-color: var(--zcp-bad-bd);
+}
+
+.zcp-lamp-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(84px, 1fr));
+  gap: 5px;
+}
+
+.zcp-lamp {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2.5px;
+  padding: 5.5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--zcp-border);
+  background: var(--zcp-surface-2);
+  color: var(--zcp-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.zcp-lamp.is-ok {
+  border-color: var(--zcp-ok-bd);
+}
+
+.zcp-lamp.is-warn {
+  border-color: var(--zcp-warn-bd);
+}
+
+.zcp-lamp.is-bad {
+  border-color: var(--zcp-bad-bd);
+}
+
+.zcp-lamp.is-selected {
+  box-shadow: 0 0 0 1.5px var(--zcp-accent);
+}
+
+.zcp-lamp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 4px;
+}
+
+.zcp-lamp-led {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--zcp-faint);
+}
+
+.zcp-lamp-led.is-ok {
+  background: var(--zcp-ok);
+}
+
+.zcp-lamp-led.is-warn {
+  background: var(--zcp-warn);
+}
+
+.zcp-lamp-led.is-bad {
+  background: var(--zcp-bad);
+}
+
+.zcp-lamp-led.is-vio {
+  background: var(--zcp-vio);
+}
+
+.zcp-lamp-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.zcp-lamp-lbl {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--zcp-muted);
+}
+
 .zcp-logo-host {
   flex: 0 0 auto;
   display: flex;

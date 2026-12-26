@@ -5,8 +5,12 @@
 window.CitationProvenancePrefs = {
   init() {
     try {
-      if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow === "function") {
-        window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow(document, {
+      const pgz =
+        window.AporiaPipelineGuideZotero ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null);
+      if (pgz && typeof pgz.enhancePreferenceBrandRow === "function") {
+        pgz.enhancePreferenceBrandRow(document, {
           rowSelector: ".zcp-brand-row",
           textMarkId: "zcp-pref-aa-mark",
           sealId: "zcp-pref-aa-seal",
