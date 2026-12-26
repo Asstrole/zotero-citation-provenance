@@ -2848,7 +2848,7 @@
           await zotero.Items.selectItem(itemID);
           return true;
         }
-        const zp = zotero?.getMainWindow?.()?.ZoteroPane;
+        const zp = (typeof zotero?.getActiveZoteroPane === "function" && zotero.getActiveZoteroPane()) || zotero?.getMainWindow?.()?.ZoteroPane;
         if (zp && typeof zp.selectItem === "function") {
           await zp.selectItem(itemID);
           return true;
@@ -2861,7 +2861,7 @@
 
     function getSelectedItemsSync() {
       try {
-        const zp = zotero?.getMainWindow?.()?.ZoteroPane;
+        const zp = (typeof zotero?.getActiveZoteroPane === "function" && zotero.getActiveZoteroPane()) || zotero?.getMainWindow?.()?.ZoteroPane;
         return zp && typeof zp.getSelectedItems === "function" ? zp.getSelectedItems() || [] : [];
       } catch (_) {
         return [];
@@ -2870,7 +2870,7 @@
 
     function getSelectedCollectionSync() {
       try {
-        const zp = zotero?.getMainWindow?.()?.ZoteroPane;
+        const zp = (typeof zotero?.getActiveZoteroPane === "function" && zotero.getActiveZoteroPane()) || zotero?.getMainWindow?.()?.ZoteroPane;
         if (!zp) return null;
         if (typeof zp.getSelectedCollections === "function") {
           const cols = zp.getSelectedCollections();
