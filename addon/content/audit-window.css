@@ -127,6 +127,8 @@ window#zcp-audit-window {
   border-radius: 9px;
   background: var(--zcp-surface);
   border: 1px solid var(--zcp-border);
+  border-left: 2.5px solid var(--zcp-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
   flex-shrink: 0;
 }
 
@@ -331,6 +333,17 @@ window#zcp-audit-window {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.zcp-btn-with-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.zcp-btn-ico-svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .zcp-btn:hover,
@@ -572,6 +585,12 @@ window#zcp-audit-window {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: var(--zcp-surface);
+  border: 1px solid var(--zcp-border);
+  border-left: 2.5px solid var(--zcp-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   flex-shrink: 0;
 }
 

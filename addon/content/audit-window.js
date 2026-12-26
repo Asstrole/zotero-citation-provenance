@@ -1266,9 +1266,35 @@
       state.tab = "notes";
       render();
     });
-    const btnShareKit = el(doc, "button", "zcp-btn", "🎁 + Share Kit");
+    const btnShareKit = el(doc, "button", "zcp-btn zcp-btn-with-ico");
     btnShareKit.type = "button";
     btnShareKit.setAttribute("title", "Export .md and .csv Provenance Certificates and stage directly into the Colleague Share Kit Cart");
+    {
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const gSvg = doc.createElementNS(SVG_NS, "svg");
+      gSvg.setAttribute("viewBox", "0 0 24 24");
+      gSvg.setAttribute("width", "13");
+      gSvg.setAttribute("height", "13");
+      gSvg.setAttribute("fill", "none");
+      gSvg.setAttribute("stroke", "currentColor");
+      gSvg.setAttribute("stroke-width", "2");
+      gSvg.setAttribute("stroke-linecap", "round");
+      gSvg.setAttribute("stroke-linejoin", "round");
+      gSvg.setAttribute("class", "zcp-btn-ico-svg");
+      for (const d of [
+        "M20 12v10H4V12",
+        "M2 7h20v5H2z",
+        "M12 22V7",
+        "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z",
+        "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z",
+      ]) {
+        const p = doc.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", d);
+        gSvg.appendChild(p);
+      }
+      btnShareKit.appendChild(gSvg);
+      btnShareKit.appendChild(doc.createTextNode("+ Share Kit"));
+    }
     btnShareKit.addEventListener("click", async () => {
       const cur = getActiveBundle();
       if (!cur || !cur.audit) {
