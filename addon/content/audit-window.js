@@ -502,7 +502,7 @@
     bezel.appendChild(topGauge);
 
     const retrCount = counts.retractions || s.retracted || 0;
-    const noPageCount = counts.nopage || s.missingPageLocator || 0;
+    const noPageCount = counts.locator ?? counts.nopage ?? s.quotesMissingLocator ?? s.missingPageLocator ?? 0;
     const orphanCount = counts.orphans || s.orphanReferences || 0;
     const lampDefs = [
       { id: "verified", lbl: "EXACT MATCH", val: String(s.exact || 0), tone: (s.exact || 0) > 0 ? "is-ok" : "is-muted" },
@@ -510,7 +510,7 @@
       { id: "page", lbl: "WRONG PAGE", val: String(s.wrongPage || 0), tone: (s.wrongPage || 0) > 0 ? "is-warn" : "is-ok" },
       { id: "nopage", lbl: "NO PAGE #", val: String(noPageCount), tone: noPageCount > 0 ? "is-warn" : "is-ok" },
       { id: "unverified", lbl: "UNVERIFIED", val: String(s.unverified || 0), tone: (s.unverified || 0) > 0 ? "is-bad" : "is-ok" },
-      { id: "missing", lbl: "MISSING REFS", val: String(s.missingReferences || 0), tone: (s.missingReferences || 0) > 0 ? "is-vio" : "is-ok" },
+      { id: "missing-only", lbl: "MISSING REFS", val: String(s.missingReferences || 0), tone: (s.missingReferences || 0) > 0 ? "is-vio" : "is-ok" },
       { id: "orphans", lbl: "ORPHAN REFS", val: String(orphanCount), tone: orphanCount > 0 ? "is-vio" : "is-ok" },
       {
         id: "retractions",
@@ -1413,6 +1413,9 @@
         sourcePluginName: "Citation Provenance Auditor (Zotero)",
       }));
     }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createCaptureCartButton === "function") {
+      brandPair.appendChild(AporiaPipelineGuideZotero.createCaptureCartButton(doc));
+    }
     if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
       brandPair.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
         stageId: "l4",
@@ -1546,6 +1549,20 @@
       }
       if (state.api?.onStateChange) {
         state.unsubState = state.api.onStateChange(() => render());
+      }
+      if (!window._zcpHotkeysBound) {
+        window._zcpHotkeysBound = true;
+        const tabKeys = Object.keys(TAB_META);
+        window.addEventListener("keydown", (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey) {
+            const idx = parseInt(String(ev.key || ""), 10);
+            if (idx >= 1 && idx <= tabKeys.length) {
+              ev.preventDefault();
+              state.tab = tabKeys[idx - 1];
+              render();
+            }
+          }
+        });
       }
       render();
       if (launchGuideOnInit && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {

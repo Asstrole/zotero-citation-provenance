@@ -129,7 +129,7 @@
   function getItemTags(item) {
     if (!item) return [];
     let raw = [];
-    if (typeof item.getTags === "function") {
+    if (typeof item.getTags === "function" && (typeof item.isDataLoaded !== "function" || item.isDataLoaded("tags"))) {
       try {
         raw = item.getTags() || [];
       } catch (_) {
@@ -1459,8 +1459,21 @@
     function notifyState(reason = "updated") {
       for (const fn of [...stateListeners]) {
         try {
+          if (
+            typeof Components !== "undefined" &&
+            Components.utils &&
+            typeof Components.utils.isDeadWrapper === "function" &&
+            Components.utils.isDeadWrapper(fn)
+          ) {
+            stateListeners.delete(fn);
+            continue;
+          }
           fn(reason, lastAuditState);
-        } catch (_) {}
+        } catch (e) {
+          if (/dead object/i.test(String((e && e.message) || e || ""))) {
+            stateListeners.delete(fn);
+          }
+        }
       }
     }
 
@@ -2706,12 +2719,38 @@
       const cp = esc(String(row.claimedPage).trim());
       const fp = String(row.foundPage).trim();
       const locRe = new RegExp(`(\\bpp?\\.\\s*)${cp}\\b`, "i");
+      const colonRe = new RegExp(`(:\\s*)${cp}(\\b|\\)|\\])`);
+      const replaceInSlice = (slice) => {
+        if (locRe.test(slice)) return slice.replace(locRe, `$1${fp}`);
+        if (colonRe.test(slice)) return slice.replace(colonRe, `$1${fp}$2`);
+        return slice;
+      };
       let nextHtml = rawHtml;
-      if (locRe.test(rawHtml)) {
-        nextHtml = rawHtml.replace(locRe, `$1${fp}`);
-      } else {
-        const colonRe = new RegExp(`(:\\s*)${cp}(\\b|\\)|\\])`);
-        if (colonRe.test(rawHtml)) nextHtml = rawHtml.replace(colonRe, `$1${fp}$2`);
+      const anchors = [
+        String(row.quote || row.text || "").trim().slice(0, 36),
+        String(row.citation || "").trim(),
+        String(row.citekey || "").replace(/^@/, "").trim(),
+      ].filter((a) => a && a.length >= 3);
+      for (const anchor of anchors) {
+        const idx = rawHtml.toLowerCase().indexOf(anchor.toLowerCase());
+        if (idx >= 0) {
+          const winStart = Math.max(0, idx - 120);
+          const winEnd = Math.min(rawHtml.length, idx + anchor.length + 260);
+          const before = rawHtml.slice(0, winStart);
+          const mid = rawHtml.slice(winStart, winEnd);
+          const after = rawHtml.slice(winEnd);
+          const patchedMid = replaceInSlice(mid);
+          if (patchedMid !== mid) {
+            nextHtml = before + patchedMid + after;
+            break;
+          }
+        }
+      }
+      if (nextHtml === rawHtml) {
+        const globalMatches = rawHtml.match(new RegExp(`(?:\\bpp?\\.\\s*|:\\s*)${cp}\\b`, "gi")) || [];
+        if (globalMatches.length === 1) {
+          nextHtml = replaceInSlice(rawHtml);
+        }
       }
       if (nextHtml === rawHtml) {
         return { ok: false, reason: `Could not locate "p. ${row.claimedPage}" unambiguously in note HTML.` };
@@ -3512,10 +3551,10 @@
         ".zcp-pane-pill.is-bad { border-color:rgba(248,113,113,0.52); background:rgba(239,68,68,0.16); color:#dc2626; }",
         ".zcp-pane-dot { width:5.5px; height:5.5px; border-radius:999px; display:inline-block; flex:0 0 auto; }",
         ".zcp-pane-acts { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:3.5px; margin-top:2px; min-width:0; }",
-        ".zcp-pane-btn { appearance:none; box-sizing:border-box; margin:0; width:100%; min-width:0; padding:3px 6px; border-radius:5.5px; border:1px solid rgba(148,163,184,0.36); background:rgba(148,163,184,0.1); color:inherit; font-size:9.9px; font-weight:650; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
-        ".zcp-pane-btn.is-primary { border-color:rgba(251,191,36,0.55); background:rgba(245,158,11,0.16); }",
+        ".zcp-pane-btn { appearance:none; box-sizing:border-box; margin:0; width:100%; min-width:0; padding:3px 6px; border-radius:5.5px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,0.06); font-size:9.9px; font-weight:650; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+        ".zcp-pane-btn.is-primary { border-color:#f59e0b; background:linear-gradient(180deg, #fef3c7 0%, #fde68a 100%); color:#92400e; }",
         ".zcp-pane-btn.is-wide { grid-column:1 / -1; }",
-        ".zcp-pane-btn:hover:not(:disabled) { border-color:#fbbf24; }",
+        ".zcp-pane-btn:hover:not(:disabled) { border-color:#d97706; }",
         ".zcp-pane-btn:disabled { opacity:0.52; cursor:not-allowed; }",
         ".zcp-pane-muted { font-size:10px; opacity:0.78; line-height:1.32; overflow-wrap:anywhere; }",
         ".zcp-pane-diffs { display:flex; flex-direction:column; gap:4px; margin-top:2px; }",
@@ -3524,7 +3563,11 @@
         ".zcp-pane-diff-body { margin-top:4px; font-family:monospace; font-size:9.8px; line-height:1.38; word-break:break-word; }",
         ".zcp-pane-diff-del { background:rgba(239,68,68,0.22); border-bottom:1px dashed rgba(239,68,68,0.8); opacity:0.86; padding:0 2px; border-radius:3px; }",
         ".zcp-pane-diff-ins { background:rgba(16,185,129,0.22); padding:0 2px; border-radius:3px; }",
-        "@media (prefers-color-scheme: dark) { .zcp-pane-pill.is-ok { color:#34d399; } .zcp-pane-pill.is-warn { color:#fbbf24; } .zcp-pane-pill.is-bad { color:#f87171; } }",
+        "@media (prefers-color-scheme: dark) { .zcp-pane-pill.is-ok { color:#34d399; } .zcp-pane-pill.is-warn { color:#fbbf24; } .zcp-pane-pill.is-bad { color:#f87171; } .zcp-pane-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; } .zcp-pane-btn.is-primary { border-color:rgba(251,191,36,0.58); background:rgba(245,158,11,0.24); color:#fef3c7; } .zcp-pane-btn:hover:not(:disabled) { border-color:#fbbf24; } }",
+        ":root[data-color-scheme=\"dark\"] .zcp-pane-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; }",
+        ":root[data-color-scheme=\"dark\"] .zcp-pane-btn.is-primary { border-color:rgba(251,191,36,0.58); background:rgba(245,158,11,0.24); color:#fef3c7; }",
+        ":root[data-color-scheme=\"light\"] .zcp-pane-btn { border-color:#cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; }",
+        ":root[data-color-scheme=\"light\"] .zcp-pane-btn.is-primary { border-color:#f59e0b; background:linear-gradient(180deg, #fef3c7 0%, #fde68a 100%); color:#92400e; }",
       ].join("\n");
       (doc.head || doc.documentElement).appendChild(style);
     }
@@ -3533,6 +3576,29 @@
       while (body.firstChild) body.removeChild(body.firstChild);
       ensureItemPaneStyle(doc);
       const win = doc.defaultView || zotero?.getMainWindow?.();
+      body._zcpLiveCtx = { doc, body, item, localShield };
+      if (!body._zcpThemeWatchBound && win && doc.documentElement) {
+        body._zcpThemeWatchBound = true;
+        const rerenderOnTheme = () => {
+          const ctx = body._zcpLiveCtx;
+          if (!alive || !ctx || !ctx.item || ctx.item.deleted || !body.isConnected) return;
+          renderItemPaneContent(ctx.doc, ctx.body, ctx.item, ctx.localShield);
+        };
+        try {
+          if (typeof win.MutationObserver === "function") {
+            const mo = new win.MutationObserver(rerenderOnTheme);
+            mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
+            win.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
+          }
+          if (typeof win.matchMedia === "function") {
+            const mq = win.matchMedia("(prefers-color-scheme: dark)");
+            if (typeof mq.addEventListener === "function") {
+              mq.addEventListener("change", rerenderOnTheme);
+              win.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderOnTheme); } catch (_) {} }, { once: true });
+            }
+          }
+        } catch (_) {}
+      }
       const zColorPref = zotero?.Prefs && typeof zotero.Prefs.get === "function" ? zotero.Prefs.get("colorScheme") : null;
       const isDark = zColorPref === 1 || zColorPref === "1" || zColorPref === "light"
         ? false
