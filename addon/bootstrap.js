@@ -25,26 +25,81 @@ async function startup({ id, version, rootURI }, reason) {
     ["locale", "citation-provenance", "en-US", rootURI + "locale/en-US/"],
   ]);
 
-  const verQ = `?v=${encodeURIComponent(version || "0")}`;
+  const verQ = `?v=${encodeURIComponent(version || "1.1.0")}`;
+  const isUriLoadError = (err) => {
+    if (!err) return false;
+    const name = String(err.name || "");
+    if (
+      name === "SyntaxError" ||
+      name === "ReferenceError" ||
+      name === "TypeError" ||
+      name === "RangeError" ||
+      name === "URIError" ||
+      name === "EvalError"
+    ) {
+      return false;
+    }
+    const code = err.result;
+    if (code === 0x80520012 || code === 0x804b000a || code === 0x80520001) return true;
+    const msg = String(err.message || err || "");
+    return /NS_ERROR_FILE_NOT_FOUND|NS_ERROR_MALFORMED_URI|Error opening input stream|Unable to read|cannot open|file not found/i.test(
+      msg
+    );
+  };
   const loadFresh = (relPath, target) => {
     try {
       Services.scriptloader.loadSubScript(`${rootURI}${relPath}${verQ}`, target);
-    } catch (_) {
+    } catch (err) {
+      if (!isUriLoadError(err)) throw err;
       Services.scriptloader.loadSubScript(`${rootURI}${relPath}`, target);
     }
   };
 
-  const coreCtx = { module: { exports: {} } };
-  loadFresh("content/provenance-core.js", coreCtx);
+  try {
+    const coreCtx = { module: { exports: {} } };
+    loadFresh("content/provenance-core.js", coreCtx);
 
-  const ctx = {
-    rootURI,
-    addonID: id,
-    addonVersion: version,
-    CitationProvenanceCore: coreCtx.module.exports,
-  };
-  loadFresh("content/zotero-provenance.js", ctx);
-  await Zotero.CitationProvenance?.hooks?.onStartup();
+    const pgCoreCtx = { module: { exports: {} } };
+    try {
+      loadFresh("content/pipeline-guide-core.js", pgCoreCtx);
+    } catch (err) {
+      if (!isUriLoadError(err)) throw err;
+    }
+    const AporiaPipelineGuideCore = pgCoreCtx.AporiaPipelineGuideCore || pgCoreCtx.module.exports;
+
+    const pgZotCtx = { module: { exports: {} }, AporiaPipelineGuideCore };
+    try {
+      loadFresh("content/pipeline-guide-zotero.js", pgZotCtx);
+    } catch (err) {
+      if (!isUriLoadError(err)) throw err;
+    }
+    const AporiaPipelineGuideZotero = pgZotCtx.AporiaPipelineGuideZotero || pgZotCtx.module.exports;
+
+    const ctx = {
+      rootURI,
+      addonID: id,
+      addonVersion: version || "1.1.0",
+      CitationProvenanceCore: coreCtx.module.exports,
+      AporiaPipelineGuideCore,
+      AporiaPipelineGuideZotero,
+    };
+    loadFresh("content/zotero-provenance.js", ctx);
+    await Zotero.CitationProvenance?.hooks?.onStartup();
+  } catch (err) {
+    try {
+      await Zotero.CitationProvenance?.hooks?.onShutdown();
+    } catch (_) {}
+    try {
+      if (typeof Zotero !== "undefined") delete Zotero.CitationProvenance;
+    } catch (_) {}
+    if (chromeHandle) {
+      try {
+        chromeHandle.destruct();
+      } catch (_) {}
+      chromeHandle = null;
+    }
+    throw err;
+  }
 }
 
 async function onMainWindowLoad({ window }, reason) {

@@ -28,7 +28,7 @@
   <rect x="44" y="240" width="183" height="46" rx="7" fill="#111827" stroke="#24324a"/>
   <circle cx="58" cy="263" r="3.5" fill="#fbbf24"/>
   <text x="69" y="259" font-size="11" font-weight="600" fill="#e2e8f0">External Manuscripts</text>
-  <text x="69" y="274" font-size="9.8" fill="#94a3b8">.md, .txt &amp; pasted Word/Docs prose</text>
+  <text x="69" y="274" font-size="9.8" fill="#94a3b8">.md, .txt, .docx, .odt (CSL_CITATION) &amp; prose</text>
 
   <line x1="243" y1="198" x2="275" y2="198" stroke="#fbbf24" stroke-width="2" marker-end="url(#arr-amb)"/>
 

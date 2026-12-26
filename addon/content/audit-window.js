@@ -52,12 +52,24 @@
     },
   };
 
+  function detectInitialProvenanceTheme() {
+    try {
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.detectTheme === "function" && typeof document !== "undefined") {
+        return AporiaPipelineGuideZotero.detectTheme(document);
+      }
+      if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+        return "light";
+      }
+    } catch (_) {}
+    return "dark";
+  }
+
   const state = {
     io: null,
     api: null,
     core: null,
     tab: "findings",
-    theme: "dark",
+    theme: detectInitialProvenanceTheme(),
     filter: "all",
     search: "",
     selectedRowId: null,
@@ -70,6 +82,7 @@
     statusMsg: "",
     statusKind: "ok",
     modal: null,
+    demoBundle: null,
     unsubState: null,
   };
 
@@ -184,7 +197,34 @@
   }
 
   function getActiveBundle() {
-    return state.api?.getLastState?.() || null;
+    return state.demoBundle || state.api?.getLastState?.() || null;
+  }
+
+  async function runDemoAudit() {
+    if (!state.core || typeof state.core.runDemoProvenanceAudit !== "function") {
+      setStatus("Demo audit helper unavailable in provenance-core.js.", "error");
+      return;
+    }
+    try {
+      const demo = await state.core.runDemoProvenanceAudit();
+      state.demoBundle = demo;
+      state.selectedFileFilter = null;
+      state.selectedRowId = demo.rows && demo.rows[0] ? demo.rows[0].id : null;
+      state.filter = "all";
+      state.tab = "findings";
+      setStatus(`Demo Audit loaded (in-memory, zero library changes): score ${demo.audit.summary.score}/100 across 5 sample citations.`);
+    } catch (e) {
+      setStatus(`Demo audit failed: ${e.message || e}`, "error");
+    }
+  }
+
+  function exitDemoAudit() {
+    if (!state.demoBundle) return;
+    state.demoBundle = null;
+    state.selectedFileFilter = null;
+    state.selectedRowId = null;
+    state.filter = "all";
+    setStatus("Exited interactive Demo Audit.");
   }
 
   function getVisibleRows(bundle) {
@@ -231,13 +271,21 @@
   async function saveTextWithPicker(defaultName, content, filterLabel, filterMask) {
     try {
       const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
-      fp.init(window.browsingContext || window, `Save ${defaultName}`, fp.modeSave);
+      try {
+        fp.init(window.browsingContext || window, `Save ${defaultName}`, fp.modeSave);
+      } catch (_) {
+        fp.init(window, `Save ${defaultName}`, fp.modeSave);
+      }
       fp.defaultString = defaultName;
       if (filterLabel && filterMask) fp.appendFilter(filterLabel, filterMask);
       fp.appendFilters(fp.filterAll);
       const rv = await new Promise((resolve) => fp.open(resolve));
       if (rv !== fp.returnOK && rv !== fp.returnReplace) return null;
-      await IOUtils.writeUTF8(fp.file.path, String(content || ""));
+      let outText = String(content || "");
+      if (state.api && typeof state.api.scrubCertificateTextForIrbFailClosed === "function") {
+        outText = await state.api.scrubCertificateTextForIrbFailClosed(outText);
+      }
+      await IOUtils.writeUTF8(fp.file.path, outText);
       setStatus(`Saved ${fp.file.path}`);
       return fp.file.path;
     } catch (e) {
@@ -249,14 +297,32 @@
   async function loadDraftFileWithPicker() {
     try {
       const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
-      fp.init(window.browsingContext || window, "Load Draft (.md, .txt)", fp.modeOpen);
-      fp.appendFilter("Markdown & Text (*.md; *.txt)", "*.md; *.txt");
+      try {
+        fp.init(window.browsingContext || window, "Load Manuscript (.md, .txt, .docx, .odt)", fp.modeOpen);
+      } catch (_) {
+        fp.init(window, "Load Manuscript (.md, .txt, .docx, .odt)", fp.modeOpen);
+      }
+      fp.appendFilter("Manuscripts (*.md; *.txt; *.docx; *.odt)", "*.md; *.txt; *.docx; *.odt");
       fp.appendFilters(fp.filterAll);
       const rv = await new Promise((resolve) => fp.open(resolve));
       if (rv !== fp.returnOK || !fp.file?.path) return;
-      state.draftText = await IOUtils.readUTF8(fp.file.path);
-      state.draftLabel = fp.file.leafName || fp.file.path;
-      setStatus(`Loaded ${state.draftLabel} (${state.draftText.length} chars). Click Run Audit on Draft.`);
+      const leafName = fp.file.leafName || fp.file.path;
+      if (/\.(docx|odt)$/i.test(leafName)) {
+        const bytes = await IOUtils.read(fp.file.path);
+        const coreRef = state.api?.core || window.CitationProvenanceCore || (window.opener?.Zotero?.CitationProvenance?.core);
+        if (!coreRef || typeof coreRef.extractManuscriptFromDocxOrOdt !== "function") {
+          throw new Error("Pure-JS .docx/.odt extractor is unavailable.");
+        }
+        const extracted = coreRef.extractManuscriptFromDocxOrOdt(bytes, leafName);
+        state.draftText = extracted.markdown;
+        state.draftLabel = leafName;
+        setStatus(`Extracted ${state.draftLabel} (${extracted.format.toUpperCase()}, ${extracted.zoteroFieldCitations} Zotero field citation(s)). Click Run Audit on Draft.`);
+      } else {
+        state.draftText = await IOUtils.readUTF8(fp.file.path);
+        state.draftLabel = leafName;
+        setStatus(`Loaded ${state.draftLabel} (${state.draftText.length} chars). Click Run Audit on Draft.`);
+      }
+      render();
     } catch (e) {
       setStatus(`Load failed: ${e.message || e}`, "error");
     }
@@ -319,6 +385,7 @@
     }
     setStatus("Auditing selected item…", "warn");
     try {
+      state.demoBundle = null;
       const bundle = await state.api.auditNoteItem(sel[0], { openWindow: false });
       state.selectedFileFilter = null;
       state.selectedRowId = null;
@@ -399,8 +466,12 @@
         state.tab = "notes";
         render();
       });
+      const b3 = el(doc, "button", "zcp-btn", "🧪 Try Demo Audit");
+      b3.type = "button";
+      b3.addEventListener("click", runDemoAudit);
       btnRow.appendChild(b1);
       btnRow.appendChild(b2);
+      btnRow.appendChild(b3);
       card.appendChild(btnRow);
       host.appendChild(card);
       return;
@@ -762,6 +833,7 @@
         return;
       }
       setStatus("Auditing draft against Zotero library…", "warn");
+      state.demoBundle = null;
       const res = await state.api.runAuditForMarkdown(state.draftText, {
         label: state.draftLabel || "Pasted Draft",
         key: `draft:${state.draftLabel || "pasted"}`,
@@ -770,7 +842,7 @@
       state.tab = "findings";
       setStatus(`Draft audit complete: score ${res.audit.summary.score}/100.`);
     });
-    const loadBtn = el(doc, "button", "zcp-btn", "Load .md / .txt File…");
+    const loadBtn = el(doc, "button", "zcp-btn", "Load .md / .docx / .odt File…");
     loadBtn.type = "button";
     loadBtn.addEventListener("click", loadDraftFileWithPicker);
     const sampleBtn = el(doc, "button", "zcp-btn", "Load Sample Synthetic Draft");
@@ -917,7 +989,28 @@
     const m = state.modal;
     const overlay = el(doc, "div", "zcp-modal-overlay");
     const card = el(doc, "div", "zcp-modal-card");
-    card.appendChild(el(doc, "h3", "zcp-modal-title", m.title));
+    const mHead = el(doc, "div", "zcp-row-actions");
+    mHead.style.justifyContent = "space-between";
+    mHead.style.alignItems = "center";
+    mHead.appendChild(el(doc, "h3", "zcp-modal-title", m.title));
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
+      const mRight = el(doc, "div", "zcp-row-actions");
+      if (typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
+        mRight.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: m.title || "Citation Provenance Dialog",
+        }));
+      }
+      mRight.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
+        compact: true,
+        stageId: "l4",
+        sourcePluginId: "zotero-citation-provenance@asstrole",
+        sourcePluginName: m.title || "Citation Provenance Dialog",
+      }));
+      mHead.appendChild(mRight);
+    }
+    card.appendChild(mHead);
     card.appendChild(
       el(
         doc,
@@ -963,6 +1056,7 @@
     if (!root) return;
     const doc = root.ownerDocument || document;
     root.setAttribute("data-theme", state.theme);
+    doc.documentElement.setAttribute("data-theme", state.theme);
     doc.documentElement.style.background = state.theme === "light" ? "#f8fafc" : "#05070a";
     doc.documentElement.style.colorScheme = state.theme;
     clearNode(root);
@@ -973,13 +1067,58 @@
     const header = el(doc, "header", "zcp-header");
     const brand = el(doc, "div", "zcp-brand");
     const logoHost = el(doc, "div", "zcp-logo-host");
-    appendSafeSvg(logoHost, state.api?.renderProvenanceLogoBentoSvg?.(state.theme) || "");
+    const fallbackBentoSvg = (theme) => {
+      const isLight = theme === "light";
+      const bg = isLight ? "#f8fafc" : "#0b101b";
+      const cell = isLight ? "#ffffff" : "#111827";
+      const stroke = isLight ? "#cbd5e1" : "#24324a";
+      const amber = isLight ? "#b45309" : "#fbbf24";
+      const ok = isLight ? "#059669" : "#34d399";
+      const hubTop = isLight ? "#f59e0b" : "#fbbf24";
+      const hubBot = isLight ? "#92400e" : "#b45309";
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Citation Provenance Auditor logo">`,
+        `<defs><linearGradient id="zcp-fb-hub" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBot}"/></linearGradient></defs>`,
+        `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+        `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#zcp-fb-hub)"/>`,
+        `<path d="M19 11 L26 14.5 V22.5 C26 27.5 22.8 31.4 19 33.2 C15.2 31.4 12 27.5 12 22.5 V14.5 Z" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-width="1.5"/>`,
+        `<path d="M15.8 22.2 L18.1 24.6 L22.5 19.6" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
+        `<rect x="40" y="5" width="31" height="18" rx="4.5" fill="${cell}" stroke="${amber}" stroke-opacity="0.55"/>`,
+        `<rect x="44" y="10" width="16" height="2.8" rx="1.4" fill="${amber}"/>`,
+        `<rect x="44" y="15.5" width="21" height="2.8" rx="1.4" fill="${ok}"/>`,
+        `<rect x="40" y="27" width="31" height="14" rx="4.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.5"/>`,
+        `<circle cx="65" cy="34" r="2.6" fill="${ok}"/>`,
+        `</svg>`,
+      ].join("");
+    };
+    appendSafeSvg(logoHost, state.api?.renderProvenanceLogoBentoSvg?.(state.theme) || fallbackBentoSvg(state.theme));
+    logoHost.classList.add("aa-uhead-bento");
+    brand.classList.add("aa-uhead", "is-workspace");
+    brand.setAttribute("data-aa-tone", "provenance");
     brand.appendChild(logoHost);
-    const titleWrap = el(doc, "div", "zcp-title-wrap");
-    titleWrap.appendChild(el(doc, "h1", "zcp-title", "Citation Provenance Auditor"));
-    const scopeTxt = bundle && bundle.label ? `Active: ${bundle.label}` : "Layer 4 · Offline-First Verbatim Quote & Retraction Workspace";
-    titleWrap.appendChild(el(doc, "div", "zcp-subtitle", scopeTxt));
-    brand.appendChild(titleWrap);
+    const titleEl = el(doc, "h1", "zcp-title aa-zws-title aa-uhead-title", "Citation Provenance Auditor");
+    brand.appendChild(titleEl);
+    if (window.AporiaPipelineGuideZotero) {
+      if (typeof window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav === "function") {
+        const curTab = state.tab;
+        window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav(doc, `tab:${curTab}`, () => {
+          state.tab = curTab;
+          render();
+        });
+      }
+      if (typeof window.AporiaPipelineGuideZotero.bindF4DoctorShortcut === "function") {
+        window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(doc, {
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: "Citation Provenance Auditor (Zotero)",
+        });
+      }
+      window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(doc, titleEl, "l4", {
+        tone: "provenance",
+        selfTarget: "citation-provenance",
+        showWorkspaceRow: true,
+      });
+    }
     header.appendChild(brand);
 
     const actions = el(doc, "div", "zcp-actions");
@@ -992,6 +1131,13 @@
       state.tab = "notes";
       render();
     });
+    const btnDemo = el(doc, "button", "zcp-btn", state.demoBundle ? "Exit Demo" : "🧪 Demo Audit");
+    btnDemo.type = "button";
+    btnDemo.setAttribute("title", state.demoBundle ? "Exit the in-memory sample audit" : "Run a 100% offline in-memory 5-citation sample audit");
+    btnDemo.addEventListener("click", () => {
+      if (state.demoBundle) exitDemoAudit();
+      else runDemoAudit();
+    });
     const btnShield = el(doc, "button", "zcp-btn", "Check Retractions");
     btnShield.type = "button";
     btnShield.addEventListener("click", () => {
@@ -1001,20 +1147,144 @@
     const btnTheme = el(doc, "button", "zcp-btn", state.theme === "dark" ? "Light" : "Dark");
     btnTheme.type = "button";
     btnTheme.addEventListener("click", () => {
+      state._userToggledTheme = true;
       state.theme = state.theme === "dark" ? "light" : "dark";
-      state.api?.setPref?.("window.theme", state.theme);
+      if (doc.documentElement) doc.documentElement.setAttribute("data-user-theme", state.theme);
+      state.api?.setPref?.("window.theme", "user:" + state.theme);
       render();
     });
     const btnPrefs = el(doc, "button", "zcp-btn", "Settings");
     btnPrefs.type = "button";
     btnPrefs.addEventListener("click", () => state.api?.openPreferencesPane?.());
+    const openProvenanceStudioGuide = () => {
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "citation-provenance", {
+          actions: [
+            {
+              label: "🧪 Try Demo Audit",
+              accent: true,
+              closeOnClick: true,
+              onClick: () => runDemoAudit(),
+            },
+            {
+              label: "Paste Draft / .docx / .odt",
+              closeOnClick: true,
+              onClick: () => {
+                state.tab = "notes";
+                render();
+              },
+            },
+          ],
+        });
+        return;
+      }
+      state.showGuide = !state.showGuide;
+      render();
+    };
+    const btnGuide = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createGuideIconButton)
+      ? AporiaPipelineGuideZotero.createGuideIconButton(doc, {
+          active: Boolean(state.showGuide),
+          title: "Open Citation Provenance Auditor — 5-Tab Pre-Submission Visual Guide",
+          onClick: openProvenanceStudioGuide,
+        })
+      : el(doc, "button", `aa-guide-icon-btn${state.showGuide ? " is-active" : ""}`, "?");
+    if (typeof AporiaPipelineGuideZotero === "undefined" || !AporiaPipelineGuideZotero.createGuideIconButton) {
+      btnGuide.type = "button";
+      btnGuide.setAttribute("title", "Open Citation Provenance Auditor — 5-Tab Visual Guide");
+      btnGuide.addEventListener("click", openProvenanceStudioGuide);
+    }
+
     actions.appendChild(btnAudit);
     actions.appendChild(btnDraft);
+    actions.appendChild(btnDemo);
     actions.appendChild(btnShield);
     actions.appendChild(btnTheme);
     actions.appendChild(btnPrefs);
+
+    const openAuditCc = () => {
+      try {
+        const z = (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+        const cc = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.openCommandCenterWindow;
+        if (typeof cc === "function") {
+          cc({ parentWin: window, tab: "objectives" });
+          return;
+        }
+      } catch (_) {}
+      state.showGuide = !state.showGuide;
+      render();
+    };
+    const brandPair = el(doc, "span", "zcp-brand-right");
+    brandPair.style.display = "inline-flex";
+    brandPair.style.flexWrap = "nowrap";
+    brandPair.style.alignItems = "center";
+    brandPair.style.gap = "6px";
+    brandPair.style.marginLeft = "auto";
+    brandPair.style.flexShrink = "0";
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
+      brandPair.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
+        stageId: "l4",
+        sourcePluginId: "zotero-citation-provenance@asstrole",
+        sourcePluginName: "Citation Provenance Auditor (Zotero)",
+      }));
+    }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
+      brandPair.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
+        stageId: "l4",
+        sourcePluginId: "zotero-citation-provenance@asstrole",
+        sourcePluginName: "Citation Provenance (Zotero)",
+      }));
+    }
+    brandPair.appendChild(btnGuide);
+    const aaSeal = el(doc, "button", "zcp-aa-corner-seal");
+    aaSeal.setAttribute("type", "button");
+    aaSeal.setAttribute("title", "Aporia Atelier — Open Command Center");
+    const aaSealImg = el(doc, "img");
+    aaSealImg.setAttribute("src", "chrome://citation-provenance/content/icons/aporia-atelier.svg");
+    aaSealImg.setAttribute("width", "22");
+    aaSealImg.setAttribute("height", "22");
+    aaSealImg.setAttribute("alt", "");
+    aaSeal.appendChild(aaSealImg);
+    aaSeal.addEventListener("click", openAuditCc);
+    brandPair.appendChild(aaSeal);
+
+    const headerTop = el(doc, "div", "zcp-header-top");
+    if (brand.parentNode === header) header.removeChild(brand);
+    headerTop.appendChild(brand);
+    headerTop.appendChild(brandPair);
+    header.appendChild(headerTop);
     header.appendChild(actions);
     root.appendChild(header);
+
+    if (state.showGuide) {
+      const gCard = el(doc, "div", "zcp-card");
+      gCard.appendChild(el(doc, "div", "zcp-field-lbl", "Citation Provenance Auditor — 60-Second Pre-Submission Guide"));
+      gCard.appendChild(
+        el(
+          doc,
+          "div",
+          "zcp-muted",
+          "1) Select any Zotero note or item and click Audit Selected Note — or click Paste Draft / File… to load a Markdown (.md), Word (.docx), or LibreOffice (.odt) thesis chapter with embedded Zotero CSL_CITATION fields. 2) Filter findings across Unverified, Page Mismatch, No Page # (APA locator check), Retractions, and Missing/Orphan References. 3) Run Check Retractions (bare DOIs only) and export a signed Markdown, HTML, CSV, or Zotero Note Provenance Certificate."
+        )
+      );
+      root.appendChild(gCard);
+    }
+
+    if (state.demoBundle) {
+      const demoBanner = el(doc, "div", "zcp-demo-banner");
+      demoBanner.appendChild(
+        el(
+          doc,
+          "span",
+          "",
+          "🧪 Demo Mode Active · 5 synthetic citations (in-memory · exact match, inline diff variance, wrong page, unverified quote, missing/orphan refs & retracted DOI — zero library changes)"
+        )
+      );
+      const exitBtn = el(doc, "button", "zcp-mini-btn zcp-demo-exit-btn", "Exit Demo");
+      exitBtn.type = "button";
+      exitBtn.addEventListener("click", exitDemoAudit);
+      demoBanner.appendChild(exitBtn);
+      root.appendChild(demoBanner);
+    }
 
     if (state.statusMsg) {
       const banner = el(doc, "div", "zcp-status-banner" + (state.statusKind === "warn" ? " is-warn" : state.statusKind === "error" ? " is-error" : ""));
@@ -1059,15 +1329,86 @@
   window.CitationProvenanceUI = {
     init() {
       const io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+      const zFallback = io.Zotero || (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+      if (!io.Zotero && zFallback) io.Zotero = zFallback;
       state.io = io;
-      state.api = io.api || (io.Zotero && io.Zotero.CitationProvenance && io.Zotero.CitationProvenance.api) || null;
+      state.api = io.api || (zFallback && zFallback.CitationProvenance && zFallback.CitationProvenance.api) || null;
       state.core = io.core || (typeof CitationProvenanceCore !== "undefined" ? CitationProvenanceCore : null);
-      state.theme = state.api?.getPref?.("window.theme", "dark") === "light" ? "light" : "dark";
+      const savedWinTheme = String(state.api?.getPref?.("window.theme", "auto") || "auto");
+      state.theme =
+        savedWinTheme === "user:light"
+          ? "light"
+          : savedWinTheme === "user:dark"
+          ? "dark"
+          : detectInitialProvenanceTheme();
+      try {
+        if (window.matchMedia) {
+          const mq = window.matchMedia("(prefers-color-scheme: light)");
+          const onMq = () => {
+            if (!state._userToggledTheme) {
+              state.theme = detectInitialProvenanceTheme();
+              render();
+            }
+          };
+          if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMq);
+        }
+      } catch (_) {}
       if (io.initialTab && TAB_META[io.initialTab]) state.tab = io.initialTab;
+      const launchGuideOnInit = Boolean(io.initialShowGuide);
+      if (launchGuideOnInit && (typeof AporiaPipelineGuideZotero === "undefined" || typeof AporiaPipelineGuideZotero.openStudioGuideDialog !== "function")) {
+        state.showGuide = true;
+      }
       if (state.api?.onStateChange) {
         state.unsubState = state.api.onStateChange(() => render());
       }
       render();
+      if (launchGuideOnInit && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        AporiaPipelineGuideZotero.openStudioGuideDialog(document, "citation-provenance", {
+          actions: [
+            {
+              label: "🧪 Try Demo Audit",
+              accent: true,
+              closeOnClick: true,
+              onClick: () => runDemoAudit(),
+            },
+          ],
+        });
+      }
+      if (io.initialOpenDoctor && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openSuiteDoctorDialog === "function") {
+        AporiaPipelineGuideZotero.openSuiteDoctorDialog(document, {
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: "Citation Provenance (Zotero)",
+          activeTab: state.tab,
+        });
+      }
+    },
+    applyLaunchOptions(opts = {}) {
+      if (opts.tab && TAB_META[opts.tab]) state.tab = opts.tab;
+      if (opts.showGuide && (typeof AporiaPipelineGuideZotero === "undefined" || typeof AporiaPipelineGuideZotero.openStudioGuideDialog !== "function")) {
+        state.showGuide = true;
+      }
+      render();
+      if (opts.showGuide && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        AporiaPipelineGuideZotero.openStudioGuideDialog(document, "citation-provenance", {
+          actions: [
+            {
+              label: "🧪 Try Demo Audit",
+              accent: true,
+              closeOnClick: true,
+              onClick: () => runDemoAudit(),
+            },
+          ],
+        });
+      }
+      if (opts.openDoctor && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openSuiteDoctorDialog === "function") {
+        AporiaPipelineGuideZotero.openSuiteDoctorDialog(document, {
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: "Citation Provenance (Zotero)",
+          activeTab: state.tab,
+        });
+      }
     },
     setTab(tabId) {
       if (TAB_META[tabId]) state.tab = tabId;

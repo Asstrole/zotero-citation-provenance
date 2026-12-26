@@ -2,6 +2,7 @@
 
 // ── Quote Detection & Library Scope ─────────────────────────────────────────
 pref("extensions.zotero.citation-provenance.minQuoteWords", 4);
+pref("extensions.zotero.citation-provenance.ignoreSecondaryCitationsInQuotes", true);
 pref("extensions.zotero.citation-provenance.crossLibraryFallback", true);
 pref("extensions.zotero.citation-provenance.includeSubcollections", true);
 
@@ -22,4 +23,4 @@ pref("extensions.zotero.citation-provenance.mailto", "");
 // ── Opt-In Tag Write-Back, Certificates & Appearance ────────────────────────
 pref("extensions.zotero.citation-provenance.writeAuditTags", false);
 pref("extensions.zotero.citation-provenance.reportCollection", "🛡️ Provenance Reports");
-pref("extensions.zotero.citation-provenance.window.theme", "dark");
+pref("extensions.zotero.citation-provenance.window.theme", "auto");

@@ -498,7 +498,7 @@ test("ResearcherSuiteRegistry self-bootstraps, patches legacy stripping registri
   assert.ok(reg, "self-bootstrapped Zotero.ResearcherSuiteRegistry");
   const entry = reg.getPlugin("zotero-citation-provenance");
   assert.equal(entry.layer, 4);
-  assert.equal(entry.version, "1.0.3");
+  assert.equal(entry.version, "1.1.0");
   assert.equal(typeof entry.getHealth, "function");
   assert.equal(typeof entry.auditNoteItem, "function");
   assert.equal(typeof entry.auditActiveDraft, "function");
@@ -692,6 +692,10 @@ test("Zotero note certificate, standalone OLED HTML, and CSV exports satisfy des
   assert.match(html, /#05070a/i);
   assert.match(html, /data-theme="dark"/);
   assert.match(html, /@media print/);
+  assert.match(html, /\[data-theme="dark"\]\s+\.brand\s+\.logo-light\s*\{\s*display:\s*inline-flex;\s*\}/);
+  assert.match(html, /print-color-adjust:\s*exact/);
+  assert.match(html, /stroke="var\(--(?:ok|warn|bad)\)"/);
+  assert.match(html, /\.diff-del\s*\{/);
   assert.match(html, /theme-toggle/);
   assert.doesNotMatch(html, /https?:\/\/(?:cdn|fonts)\./i, "zero external CDNs");
   assert.doesNotMatch(html, /\binnerHTML\b|\bouterHTML\b|!important|text-decoration|\u{1F338}/iu);
@@ -837,4 +841,36 @@ test("v1.0.3: strips Triage Visual Book links, prefers article PDFs, and manages
   assert.equal(existingPopup._listeners.size, 0);
   assert.equal(existingPopup._kids.length, 0);
   assert.equal(newPopup._listeners.size, 0);
+});
+
+test("v1.0.4: uses dedicated 20x20 shield-sidenav.svg for ItemPaneManager header and sidenav icons", () => {
+  const svgPath = path.join(__dirname, "..", "addon", "content", "icons", "shield-sidenav.svg");
+  assert.ok(fs.existsSync(svgPath), "shield-sidenav.svg must exist");
+  const svg = fs.readFileSync(svgPath, "utf8");
+  assert.match(svg, /viewBox="0 0 20 20"/);
+  assert.match(svg, /width="20"/);
+  assert.match(svg, /height="20"/);
+
+  const src = fs.readFileSync(path.join(__dirname, "..", "addon", "content", "zotero-provenance.js"), "utf8");
+  const start = src.indexOf("function registerItemPaneSection()");
+  assert.ok(start !== -1, "registerItemPaneSection must exist");
+  const end = src.indexOf("function unregisterItemPaneSection()", start);
+  const block = src.slice(start, end !== -1 ? end : src.length);
+  assert.match(block, /header:\s*\{[\s\S]*?content\/icons\/shield-sidenav\.svg/);
+  assert.match(block, /sidenav:\s*\{[\s\S]*?content\/icons\/shield-sidenav\.svg/);
+  assert.ok(!block.includes("content/icons/icon.svg"), "registerItemPaneSection must not reference 48x48 icon.svg");
+});
+
+test("v1.0.6 item pane renders inline SVG Bento logo header and Research Radar-matched styling", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "addon", "content", "zotero-provenance.js"), "utf8");
+  const start = src.indexOf("function ensureItemPaneStyle(doc)");
+  const end = src.indexOf("function registerItemPaneSection()", start);
+  const block = src.slice(start, end);
+  assert.ok(block.includes('mkSvgEl("svg"') && block.includes('class: "zcp-pane-logo"'), "Item pane must mount inline SVG Bento logo (B2-W1-QL-16 / XP-14)");
+  assert.equal(block.includes("content/icons/logo-bento.svg"), false, "Item pane must not use broken chrome:// <img> for Bento logo");
+  assert.ok(block.includes("zcp-pane-head"), "Item pane must render .zcp-pane-head");
+  assert.ok(block.includes("zcp-pane-logo"), "Item pane must render .zcp-pane-logo");
+  assert.ok(block.includes("Provenance Shield"), "Item pane must render Provenance Shield title");
+  assert.ok(block.includes("formatItemByline(item)"), "Item pane must render author/year byline");
+  assert.ok(block.includes(".zcp-pane-btn:hover:not(:disabled) { border-color:#fbbf24; }"), "Item pane buttons must match Radar hover accent");
 });

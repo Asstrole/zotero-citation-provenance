@@ -3,8 +3,13 @@
       xmlns:html="http://www.w3.org/1999/xhtml">
   <html:style>
     #zcp-prefpane .zcp-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
-    #zcp-prefpane .zcp-brand-row h2 { margin: 0; font-size: 1.25em; }
+    #zcp-prefpane .zcp-brand-row h2 { margin: 0; font-size: 1.25em; min-width: 0; }
     #zcp-prefpane .zcp-logo-graphic { width: 76px; height: 46px; flex: 0 0 auto; display: block; }
+    #zcp-prefpane .zcp-aa-mark { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: 0 0 auto; padding: 2px 8px 2px 5px; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.38); background: rgba(124, 58, 237, 0.11); color: #a78bfa; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; line-height: 1; cursor: pointer; }
+    #zcp-prefpane .zcp-aa-mark img { display: block; flex: 0 0 auto; }
+    #zcp-prefpane .zcp-aa-corner-seal { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.44); background: rgba(124, 58, 237, 0.13); flex: 0 0 auto; line-height: 0; cursor: pointer; }
+    #zcp-prefpane .zcp-aa-corner-seal img { display: block; }
+    @media (prefers-color-scheme: light) { #zcp-prefpane .zcp-aa-mark { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; } #zcp-prefpane .zcp-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); } }
     #zcp-prefpane .zcp-suite-strip { display: flex; flex-direction: column; gap: 7px; margin-block: 4px 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.42); background: rgba(251, 191, 36, 0.08); }
     #zcp-prefpane .zcp-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     #zcp-prefpane .zcp-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.1); }
@@ -19,6 +24,13 @@
   <html:div class="zcp-brand-row">
     <html:img src="chrome://citation-provenance/content/icons/logo-bento.svg" width="76" height="46" alt="" class="zcp-logo-graphic"/>
     <html:h2>Citation Provenance Auditor</html:h2>
+    <html:button id="zcp-pref-aa-mark" type="button" class="zcp-aa-mark" title="Aporia Atelier · Click to open Command Center or Audit Workspace">
+      <html:img src="chrome://citation-provenance/content/icons/aporia-atelier.svg" width="15" height="15" alt=""/>
+      <html:span>Aporia Atelier</html:span>
+    </html:button>
+    <html:button id="zcp-pref-aa-seal" type="button" class="zcp-aa-corner-seal" title="Aporia Atelier · Click to open Command Center or Audit Workspace">
+      <html:img src="chrome://citation-provenance/content/icons/aporia-atelier.svg" width="22" height="22" alt=""/>
+    </html:button>
   </html:div>
 
   <html:div class="zcp-suite-strip">

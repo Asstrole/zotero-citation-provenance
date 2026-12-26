@@ -5,6 +5,16 @@
 window.CitationProvenancePrefs = {
   init() {
     try {
+      if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow === "function") {
+        window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow(document, {
+          rowSelector: ".zcp-brand-row",
+          textMarkId: "zcp-pref-aa-mark",
+          sealId: "zcp-pref-aa-seal",
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: "Citation Provenance Preferences (Zotero)",
+        });
+      }
       this.renderSuitePills();
       const bind = (id, fn) => {
         const node = document.getElementById(id);
@@ -20,6 +30,20 @@ window.CitationProvenancePrefs = {
         Zotero.CitationProvenance?.api?.clearCaches?.();
         this.showStatus("Cleared cached PDF text layers, local retraction cache, and DOI shield cache.");
       });
+      const openAporia = () => {
+        if (Zotero.TaxonomyTriage?.api?.openCommandCenterWindow) {
+          Zotero.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: window, tab: "cockpit" });
+        } else {
+          Zotero.CitationProvenance?.api?.openAuditWindow?.({ tab: "findings", parentWin: window });
+        }
+      };
+      for (const aaId of ["zcp-pref-aa-mark", "zcp-pref-aa-seal"]) {
+        const aaBtn = document.getElementById(aaId);
+        if (aaBtn && !aaBtn._zcpBound) {
+          aaBtn._zcpBound = true;
+          aaBtn.addEventListener("click", openAporia);
+        }
+      }
     } catch (e) {
       Zotero.logError(e);
     }
@@ -42,6 +66,8 @@ window.CitationProvenancePrefs = {
       { id: "zotero-taxonomy-triage", label: "L2 Taxonomy Triage" },
       { id: "zotero-taxonomy-constellation", label: "L3 Constellation" },
       { id: "zotero-citation-provenance", label: "L4 Citation Provenance" },
+      { id: "zotero-library-sentinel", label: "Hygiene · Library Sentinel" },
+      { id: "zotero-atelier-organon", label: "L5 Atelier Organon" },
     ];
     for (const item of expected) {
       const active = Boolean(reg && typeof reg.getPlugin === "function" && reg.getPlugin(item.id));

@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.1.0] - 2026-12-25
+
+- **Precision-Instrument UIX, Unified Zotero `7–10` `:root` Light/Dark Headers, Sticky `Apps ▾` Docks & `110+`-Selector Capture Cart v2 (`2026-12-25` Public Beta):** Shipped `48×30` inline-`<svg>` + `3×2` 6-Lamp `Provenance Shield` Item-Pane card (clean Fluent header label), fail-closed certificate IRB scrubbing, Zotero 10 `getSelectedLibraryIDs()` / `getSelectedCollection()`, `auto`-theme live Gecko `10.0.10` parity, URL scheme validation, and `All (N)` / demo isolation fixes; standardized `76×46` dialog & `48×30` inline-`<svg>` Item-Pane Bento headers (`:root` selectors matching all `17/17` `<window>`/`<vbox>` `.xhtml` documents, title-adjacent workspace & Item-Pane `Apps ▾` / `Apps ▴` sticky ON/OFF companion toggles with live Light-Mode theme refresh, narrow `~315px` zero-clipping layout, `@media (prefers-color-scheme: light)` WCAG AA parity, `[BETA]` badge, `2px` `:focus-visible` outlines, `@media (prefers-reduced-motion: reduce)`), Gecko compartment-safe ES6 `Proxy` `Zotero.AporiaCaptureCartStore`, and Capture Cart v2 (`110+`-selector live `.aa-zdoc-privacy-veil-active` veil, `⚠️ Unredacted` AA badge + batch `✨ Smart Black-out (N)`, `⊞ 2-Col` Grid, `▲/▼` reorder, `aporia-irb-shield-v1` upload blocking, and Markdown breakout neutralization).
+- **Wave 2 Zotero `7–10` Lifecycle, XPCOM & Item-Pane Hardening (`Battery 02`):** Fixed `PreferencePanes.register` script/stylesheet loading, `onStartup` menu-registration ordering & partial-catch cleanup, `bootstrap.js` partial-startup rollback, Zotero 7 `FilePicker` fallback in `audit-window.js`, duck-typed cross-realm `_aporiaEditorSubscribers`, converted Item-Pane header graphics to inline Dark/Light reactive `<svg>`, and synced shared Zotero `7–10` Capture Cart 2.0 & overlay teardown (`Public Beta`).
+- **Pre-Launch Provenance Scanner Hardening, Print-Ready Certificates & Visual Studio Guide (`Battery 01`):** Added parenthetical `(@citekey, p. 14)` page-locator parsing plus math, particle-surname, non-NFD, and CJK citation scanner hardening in 3-way `provenance-core.js`, added Light/Dark & `@media print` contrast parity on exported HTML Audit Certificates, enforced ZIP-bomb DoS caps & wrong-file guards on `.docx`/`.odt` readers, and shipped the 5-tab `Citation Provenance` Dark/Light SVG Visual Studio Guide + Zotero Privacy Capture Cart 2.0 (`Public Beta`).
+- **Study Chronicle (`L0 → L5`) & Unified Sidebar UX**: Added end-to-end `Study Chronicle` running reporting, pinnable run memory, surgical sync-zone Overall & Single-Level (`Study L0.md`..`L5.md`) Markdown saves, read-only `Inspect` vs. `Make Active` rollback safety, `🟢/🟠/⚫` project status lights with Library Sentinel `auto/on/off` staleness watch, toggleable Cross-App Zotero ↔ Obsidian sync, default-ON per-vault Study Chronicle isolation in Vault Fleet Sync, bold Orb-violet `?` help icons, Stethoscope Suite Doctor icons, and narrow-sidebar wrapping headers.
+
+- **`.docx` / `.odt` Zotero `CSL_CITATION` Manuscript Auditing & Inline Item-Pane Diff Cards:** Synced pure-JS PKZIP DEFLATE `.docx`/`.odt` audit engine (`provenance-core.js`) and added collapsible quote-variance, wrong-page, and missing-page-locator diff cards directly inside Zotero's `Provenance Shield` Item Pane.
+- **Unified `54×33` Item-Pane Header & `28×28` Corner Seals:** Standardized compact Item-Pane branding and added the redundant `28×28` (`22px` emblem) top-right corner badge to the Audit Workspace and Settings pane.
+- **Index Batching, Narrow Sidebar Containment & CI:** Replaced sequential attachment lookups in `buildLibraryIndex()` with a single batch query for missing IDs only, fixed companion header buttons, added `contain: inline-size` + `min-width: 0` so the Provenance Shield Orb never clips in narrow Zotero sidebars, and added GitHub Actions CI.
+- **3-Way Provenance Core Parity, Hoisted Citation Scanners & Multi-Shape Adapters (`provenance-core.js`, `pipeline-guide-core.js`):** Synced `addon/content/provenance-core.js` and `src/core/provenance-core.js` with hoisted Unicode regexes, `{ pages }` / `resolveSource` / `computeIntegrityScore(audit)` ergonomics, and Zotero Pipeline Cohesion telemetry.
+
+
+## [1.0.9] - 2026-12-21
+
+- **Clickable `Aporia Atelier` Seals (`addon/content/zotero-provenance.js`, `addon/content/audit-window.js`, `addon/content/audit-window.css`):** Upgraded the docked Provenance Shield Item Pane seal and Audit Window pill from static `<span>` elements to clickable `<button>` controls opening Command Center (with Audit Workspace fallback when standalone).
+
+## [1.0.6] - 2026-12-20
+
+- **Item Pane Bento Logo & Research Radar Card Parity (`addon/content/zotero-provenance.js`):** Added the `52×31` Provenance Shield Bento logo (`content/icons/logo-bento.svg`), bold title, and `Author et al. · Year` byline header with hairline divider inside the Zotero Item Pane section, and aligned badge typography, muted status text, and theme-adaptive action buttons to match Taxonomy Triage's Research Radar card.
+
+## [1.0.5] - 2026-12-20
+
+- **2-Way Core Parity (`addon/content/provenance-core.js`):** Synced byte-identical (`cmp -s`) with `obsidian-citation-provenance` `1.4.2` (`zotero-desk-pdf` / `zotero-desk-annotations` labels + `formatSourceLabel()` export).
+- **Suite Companion Quick-Launch (`addon/content/audit-window.js`):** Added compact header launcher buttons (`Triage`, `Constellation`, `Sentinel`) when sibling Zotero add-ons are registered.
+
+## [1.0.4] - 2026-12-20
+
+- **Fix oversized/cropped Shield icon in Zotero right sidebar (`addon/content/icons/shield-sidenav.svg`, `addon/content/zotero-provenance.js`):** Added a dedicated `20×20` transparent stroke Shield SVG matching Zotero's right sidenav geometry and switched `registerItemPaneSection()` (`header.icon` and `sidenav.icon`) to use it while keeping `icon.svg` (`48×48`) for Add-ons Manager and Settings.
+
 ## 1.0.3 (2026-12-20)
 
 - **ProseMirror note-editor right-click menu (`addon/content/zotero-provenance.js`):** Hooks existing `Zotero.Notes._editorInstances` and wraps `Zotero.Notes.registerEditorInstance` (fully cleaned up in `onShutdown()`) to inject **🛡️ Audit Note for Citation Provenance** inside open Zotero notes, launching the Audit Window directly on the active note.
@@ -21,7 +51,7 @@
 
 ## 1.0.0 (2026-12-20)
 
-- Initial public release of **Citation Provenance Auditor** (`zotero-citation-provenance@asstrole`, Layer 4 of the Asstrole Researcher Suite) for Zotero `6.999`–`10.*`.
+- Initial public release of **Citation Provenance Auditor** (`zotero-citation-provenance@asstrole`, Layer 4 of the Aporia Atelier Scholarly Research Suite) for Zotero `6.999`–`10.*`.
 - Byte-identical `addon/content/provenance-core.js` shared with `obsidian-citation-provenance` `1.2.0` (`cmp -s` verified).
 - In-memory item index resolving `@citekey` (native `citationKey`, Better BibTeX `KeyManager`, `Extra`), `zotero://` URIs (personal & `groups/<groupID>`), and `surname + year` with optional cross-library fallback.
 - 3-tier source resolution cascade: PDF.js text layer (`getTextContent()` + `getPageLabels()`, 24-entry LRU keyed by `(libraryID, attachmentKey, mtime)`), `Zotero.Fulltext` fallback (`\f` or unpaged), and child annotations fallback (`partial: true`).

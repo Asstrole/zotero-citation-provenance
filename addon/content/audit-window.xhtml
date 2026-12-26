@@ -1,13 +1,15 @@
 <window id="zcp-audit-window"
         windowtype="zcp-audit-window"
-        title="🛡️ Citation Provenance Auditor — Verbatim Quote &amp; Retraction Workspace"
-        style="background: #05070a; color-scheme: dark;"
+        title="Citation Provenance Auditor — Verbatim Quote &amp; Retraction Workspace"
         onload="window.CitationProvenanceUI &amp;&amp; window.CitationProvenanceUI.init()"
         onunload="window.CitationProvenanceUI &amp;&amp; window.CitationProvenanceUI.cleanup()"
         xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
         xmlns:html="http://www.w3.org/1999/xhtml">
   <html:link rel="stylesheet" href="chrome://citation-provenance/content/audit-window.css"/>
-  <html:div id="zcp-root" class="zcp-root" data-theme="dark"></html:div>
+  <html:link rel="stylesheet" href="chrome://citation-provenance/content/pipeline-guide-zotero.css"/>
+  <html:div id="zcp-root" class="zcp-root"></html:div>
   <html:script src="chrome://citation-provenance/content/provenance-core.js"></html:script>
+  <html:script src="chrome://citation-provenance/content/pipeline-guide-core.js"></html:script>
+  <html:script src="chrome://citation-provenance/content/pipeline-guide-zotero.js"></html:script>
   <html:script src="chrome://citation-provenance/content/audit-window.js"></html:script>
 </window>
