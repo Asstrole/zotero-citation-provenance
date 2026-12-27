@@ -3486,9 +3486,13 @@
     let _paneLastItemKey = "";
 
     function ensureItemPaneStyle(doc) {
-      if (!doc || doc.getElementById(PANE_STYLE_ID)) return;
-      const style = doc.createElementNS(XHTML_NS, "style");
+      if (!doc) return;
+      const existing = doc.getElementById(PANE_STYLE_ID);
+      if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "2" : existing._aaRev === "2")) return;
+      const style = existing || doc.createElementNS(XHTML_NS, "style");
       style.id = PANE_STYLE_ID;
+      style._aaRev = "2";
+      if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "2");
       style.textContent = [
         ".zotero-view-item-main { min-width:0; }",
         ".zotero-view-item { min-width:0; overflow-x:hidden; }",
@@ -3519,7 +3523,7 @@
         ".zcp-pane-dock-btn { appearance:none; box-sizing:border-box; margin:0; width:18px; height:18px; min-width:18px; padding:0; border-radius:4.5px; border:1px solid rgba(148,163,184,0.24); background:rgba(15,23,42,0.08); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:0 0 18px; }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-dock-btn { background:rgba(15,23,42,0.38); } }",
         ".zcp-pane-dock-btn:hover { border-color:currentColor; }",
-        ".zcp-pane-sub { font-size:10.2px; opacity:0.78; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+        ".zcp-pane-sub { font-size:10.2px; opacity:0.78; line-height:1.35; padding-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
         ".zcp-pane-bezel { display:flex; flex-direction:column; gap:5px; padding:6px; border-radius:8px; border:1px solid rgba(217,119,6,0.28); border-left:2.5px solid #d97706; background:linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); box-shadow:inset 0 1px 2px rgba(15,23,42,0.04); min-width:0; }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-bezel { background:linear-gradient(180deg, rgba(8,13,23,0.76) 0%, rgba(15,23,38,0.66) 100%); border-color:rgba(251,191,36,0.28); border-left-color:#fbbf24; box-shadow:inset 0 1px 3px rgba(0,0,0,0.44); } }",
         ".zcp-pane-gauge { display:flex; align-items:center; gap:8px; min-width:0; }",
@@ -3570,7 +3574,7 @@
         ":root[data-color-scheme=\"light\"] .zcp-pane-btn { border-color:#cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; }",
         ":root[data-color-scheme=\"light\"] .zcp-pane-btn.is-primary { border-color:#f59e0b; background:linear-gradient(180deg, #fef3c7 0%, #fde68a 100%); color:#92400e; }",
       ].join("\n");
-      (doc.head || doc.documentElement).appendChild(style);
+      if (!existing) (doc.head || doc.documentElement).appendChild(style);
     }
 
     function renderItemPaneContent(doc, body, item, localShield) {
@@ -3585,26 +3589,29 @@
           if (!alive || !ctx || !ctx.item || ctx.item.deleted || !body.isConnected) return;
           renderItemPaneContent(ctx.doc, ctx.body, ctx.item, ctx.localShield);
         };
-        try {
-          if (typeof win.MutationObserver === "function") {
-            const mo = new win.MutationObserver(rerenderOnTheme);
-            mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
-            win.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
-          }
-          if (typeof win.matchMedia === "function") {
-            const mq = win.matchMedia("(prefers-color-scheme: dark)");
-            if (typeof mq.addEventListener === "function") {
-              mq.addEventListener("change", rerenderOnTheme);
-              win.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderOnTheme); } catch (_) {} }, { once: true });
+        const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || zotero?.AporiaPipelineGuideZotero || null;
+        if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
+          pgZotWatch.bindZoteroThemeWatcher(doc, rerenderOnTheme, body);
+        } else {
+          try {
+            if (typeof win.MutationObserver === "function") {
+              const mo = new win.MutationObserver(rerenderOnTheme);
+              mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
+              win.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
             }
-          }
-        } catch (_) {}
+            if (typeof win.matchMedia === "function") {
+              const mq = win.matchMedia("(prefers-color-scheme: dark)");
+              if (typeof mq.addEventListener === "function") {
+                mq.addEventListener("change", rerenderOnTheme);
+                win.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderOnTheme); } catch (_) {} }, { once: true });
+              }
+            }
+          } catch (_) {}
+        }
       }
-      const zColorPref = zotero?.Prefs && typeof zotero.Prefs.get === "function" ? zotero.Prefs.get("colorScheme") : null;
-      const isDark = zColorPref === 1 || zColorPref === "1" || zColorPref === "light"
-        ? false
-        : zColorPref === 2 || zColorPref === "2" || zColorPref === "dark"
-        ? true
+      const pgZot = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || zotero?.AporiaPipelineGuideZotero || null;
+      const isDark = pgZot && typeof pgZot.detectTheme === "function"
+        ? pgZot.detectTheme(doc) === "dark"
         : Boolean(
             doc.documentElement?.getAttribute("data-color-scheme") === "dark" ||
             win?.matchMedia?.("(prefers-color-scheme: dark)")?.matches
