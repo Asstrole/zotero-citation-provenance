@@ -609,19 +609,20 @@
           else if ((sh.preprintSuperseded || 0) > 0) tct_audit = "preprint-upgraded";
           else if ((s.unverified || 0) > 0 || (s.wrongPage || 0) > 0 || (s.missingReferences || 0) > 0) tct_audit = "warn";
           return {
-            tct_audit,
-            tct_audit_score: typeof s.score === "number" ? Math.max(0, Math.min(100, Math.round(s.score))) : 100,
-            tct_audit_date: dateStr || new Date().toISOString().slice(0, 10),
+            audit_status: tct_audit,
+            audit_score: typeof s.score === "number" ? Math.max(0, Math.min(100, Math.round(s.score))) : 100,
+            audit_date: dateStr || new Date().toISOString().slice(0, 10),
           };
         })();
-    const status = STATUS_TAGS[fm.tct_audit] ? fm.tct_audit : "pass";
+    const rawSt = fm.audit_status || fm.tct_audit;
+    const status = STATUS_TAGS[rawSt] ? rawSt : "pass";
     return {
       status,
       provenanceTag: PROVENANCE_TAG,
       statusTag: STATUS_TAGS[status],
       tags: [PROVENANCE_TAG, STATUS_TAGS[status]],
-      score: fm.tct_audit_score,
-      date: fm.tct_audit_date,
+      score: fm.audit_score !== undefined ? fm.audit_score : fm.tct_audit_score,
+      date: fm.audit_date !== undefined ? fm.audit_date : fm.tct_audit_date,
       frontmatterSummary: fm,
     };
   }
@@ -4024,6 +4025,7 @@
     function registerItemPaneSection() {
       if (itemPaneSectionID || !zotero?.ItemPaneManager?.registerSection) return itemPaneSectionID;
       try {
+        try { ((typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || zotero?.AporiaPipelineGuideZotero)?.seedCalmItemPaneDefault?.(zotero, runtimeAddonID, PANE_SECTION_ID, false); } catch (_) {}
         itemPaneSectionID = zotero.ItemPaneManager.registerSection({
           paneID: PANE_SECTION_ID,
           pluginID: runtimeAddonID,
@@ -4196,6 +4198,7 @@
         registerItemPaneSection();
         installNoteEditorHooks();
         registerWithSuiteRegistry();
+        try { ((typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || zotero?.AporiaPipelineGuideZotero)?.registerAporiaLocalBridgeOwner?.(zotero, { ownerId: runtimeAddonID, addonVersion: runtimeVersion }); } catch (_) {}
         log(`v${runtimeVersion} started (MenuManager=${usedManager})`);
       },
       async onMainWindowLoad(win) {
@@ -4225,6 +4228,7 @@
       },
       async onShutdown() {
         alive = false;
+        try { ((typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || zotero?.AporiaPipelineGuideZotero)?.unregisterAporiaLocalBridgeOwner?.(zotero, runtimeAddonID); } catch (_) {}
         uninstallNoteEditorHooks();
         unregisterFromSuiteRegistry();
         unregisterMenusViaManager();
