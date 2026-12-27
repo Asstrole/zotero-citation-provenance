@@ -11,7 +11,7 @@
 <img src="docs/layer-badge.svg" height="26" alt="L4 · AUDIT">
 
 <p><strong>Layer 4 · Verbatim Audit Suite Plugin for Aporia Atelier</strong><br>
-<sub>Zotero 7–10 · <code>v1.1.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-citation-provenance">Obsidian Edition</a></sub></p>
+<sub>Zotero 7–11 · <code>v1.1.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-citation-provenance">Obsidian Edition</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <strong>L4 · Provenance</strong> · <a href="https://github.com/Asstrole/zotero-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
@@ -67,7 +67,7 @@ Reuses the exact byte-identical `provenance-core.js` engine shared with [`obsidi
 ## 60-Second Quick Start
 
 1. Download **`zotero-citation-provenance.xpi`** from the latest GitHub Release (or build locally with `python3 build.py`).
-2. In Zotero 7–10, open **Tools → Plugins → ⚙️ → Install Plugin From File…** and select `zotero-citation-provenance.xpi`.
+2. In Zotero 7–11, open **Tools → Plugins → ⚙️ → Install Plugin From File…** and select `zotero-citation-provenance.xpi`.
 3. Use any entry point:
    - **Right-click a Note or Item:** `🛡️ Audit Note for Citation Provenance` or `🛡️ Check Item Retractions & Preprint Status`.
    - **Right-click a Collection:** `🛡️ Audit Collection Notes for Citation Provenance`.
@@ -100,7 +100,7 @@ Reuses the exact byte-identical `provenance-core.js` engine shared with [`obsidi
 
 ## Aporia Atelier Suite
 
-| Layer | Zotero 7–10 Plugin | Obsidian / MCP Companion |
+| Layer | Zotero 7–11 Plugin | Obsidian / MCP Companion |
 | :---: | :--- | :--- |
 | **L0** — Library & Hygiene | [zotero-library-sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`) | [obsidian-taxonomy-zotero-sync](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) |
 | **L1** — Coding & Note Highlights | [zotero-taxonomy-notetaker](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`) | [obsidian-taxonomy-notetaker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) |
@@ -118,13 +118,13 @@ Reuses the exact byte-identical `provenance-core.js` engine shared with [`obsidi
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Citation Provenance Auditor for Zotero 7–10* (Version 1.1.0) [Computer software]. https://github.com/Asstrole/zotero-citation-provenance
+> Aporia Atelier. (2026). *Citation Provenance Auditor for Zotero 7–11* (Version 1.1.0) [Computer software]. https://github.com/Asstrole/zotero-citation-provenance
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_zotero_citation_provenance_2026,
   author  = {{Aporia Atelier}},
-  title   = {Citation Provenance Auditor for Zotero 7--10},
+  title   = {Citation Provenance Auditor for Zotero 7--11},
   version = {1.1.0},
   year    = {2026},
   url     = {https://github.com/Asstrole/zotero-citation-provenance},
@@ -133,7 +133,7 @@ Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff
 ```
 
 **Sample Methods-Section Transparency Note (adapt as needed):**
-> Literature organization and quote-to-source verification were conducted locally using *Citation Provenance Auditor for Zotero 7–10* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
+> Literature organization and quote-to-source verification were conducted locally using *Citation Provenance Auditor for Zotero 7–11* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
 
 ## Development & Verification
 

@@ -1,6 +1,6 @@
-# Contributing to Citation Provenance Auditor for Zotero 7–10
+# Contributing to Citation Provenance Auditor for Zotero 7–11
 
-Thank you for contributing to **Citation Provenance Auditor for Zotero 7–10** (Layer 4 · Verbatim Quote & Provenance Verification of the **Aporia Atelier** Scholarly Research Suite).
+Thank you for contributing to **Citation Provenance Auditor for Zotero 7–11** (Layer 4 · Verbatim Quote & Provenance Verification of the **Aporia Atelier** Scholarly Research Suite).
 
 ## Reporting Bugs & Feature Suggestions
 
