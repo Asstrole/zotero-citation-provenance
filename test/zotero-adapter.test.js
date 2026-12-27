@@ -870,7 +870,7 @@ test("v1.0.6 item pane renders inline SVG Bento logo header and Research Radar-m
   assert.equal(block.includes("content/icons/logo-bento.svg"), false, "Item pane must not use broken chrome:// <img> for Bento logo");
   assert.ok(block.includes("zcp-pane-head"), "Item pane must render .zcp-pane-head");
   assert.ok(block.includes("zcp-pane-logo"), "Item pane must render .zcp-pane-logo");
-  assert.ok(block.includes("Provenance Shield"), "Item pane must render Provenance Shield title");
+  assert.ok(block.includes("Citation Provenance"), "Item pane must render Citation Provenance title");
   assert.ok(block.includes("formatItemByline(item)"), "Item pane must render author/year byline");
   assert.ok(block.includes(".zcp-pane-btn:hover:not(:disabled) { border-color:#fbbf24; }"), "Item pane buttons must match Radar hover accent");
 });

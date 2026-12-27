@@ -3488,11 +3488,11 @@
     function ensureItemPaneStyle(doc) {
       if (!doc) return;
       const existing = doc.getElementById(PANE_STYLE_ID);
-      if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "2" : existing._aaRev === "2")) return;
+      if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "3" : existing._aaRev === "3")) return;
       const style = existing || doc.createElementNS(XHTML_NS, "style");
       style.id = PANE_STYLE_ID;
-      style._aaRev = "2";
-      if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "2");
+      style._aaRev = "3";
+      if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "3");
       style.textContent = [
         ".zotero-view-item-main { min-width:0; }",
         ".zotero-view-item { min-width:0; overflow-x:hidden; }",
@@ -3503,6 +3503,9 @@
         ".zcp-pane-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
         ".zcp-pane-logo-col { display:flex; flex-direction:column; align-items:center; gap:2.5px; flex:0 0 48px; }",
         ".zcp-pane-right { display:inline-flex; align-items:center; gap:2px; flex:0 0 auto; }",
+        ".zcp-pane-icon-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; flex:0 0 18px; cursor:pointer; }",
+        ".zcp-pane-icon-btn:hover { border-color:#d97706; color:#b45309; background:rgba(245,158,11,0.12); }",
+        "@media (prefers-color-scheme: dark) { .zcp-pane-icon-btn { background:rgba(15,23,42,0.52); border-color:rgba(148,163,184,0.36); color:#cbd5e1; } .zcp-pane-icon-btn:hover { border-color:#fbbf24; color:#fbbf24; background:rgba(251,191,36,0.16); } }",
         ".zcp-pane-doc-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(16,185,129,0.48); background:rgba(16,185,129,0.14); color:#059669; flex:0 0 18px; cursor:pointer; }",
         ".zcp-pane-doc-btn:hover { background:rgba(16,185,129,0.26); border-color:rgba(16,185,129,0.82); }",
         ".zcp-pane-help-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(124,58,237,0.45); background:rgba(124,58,237,0.12); color:#6d28d9; flex:0 0 18px; cursor:pointer; }",
@@ -3538,13 +3541,17 @@
         ".zcp-pane-seg-track { display:grid; grid-template-columns:repeat(10, minmax(0, 1fr)); gap:2px; padding:2px; border-radius:4px; background:rgba(15,23,42,0.12); border:1px solid rgba(148,163,184,0.2); }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-seg-track { background:rgba(2,6,23,0.58); border-color:rgba(148,163,184,0.16); } }",
         ".zcp-pane-seg { height:4.5px; border-radius:1.5px; background:rgba(148,163,184,0.22); }",
-        ".zcp-pane-kpis { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:3.5px; padding:4px; border-radius:6px; background:rgba(15,23,42,0.08); border:1px solid rgba(148,163,184,0.18); min-width:0; }",
+        ".zcp-pane-kpis { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:3.5px; padding:4px; border-radius:6px; background:rgba(15,23,42,0.08); border:1px solid rgba(148,163,184,0.18); min-width:0; }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-kpis { background:rgba(2,6,23,0.58); border-color:rgba(148,163,184,0.16); } }",
-        ".zcp-pane-kpi { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:1.5px; padding:3px 5px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.22); background:rgba(255,255,255,0.72); min-width:0; }",
+        ".zcp-pane-kpi { appearance:none; box-sizing:border-box; margin:0; font:inherit; color:inherit; text-align:left; cursor:pointer; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:1.5px; padding:3px 4.5px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.22); background:rgba(255,255,255,0.72); min-width:0; transition:border-color 120ms ease, background 120ms ease; }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-kpi { background:rgba(15,23,42,0.78); border-color:rgba(148,163,184,0.18); } }",
-        ".zcp-pane-kpi-top { display:flex; align-items:center; justify-content:space-between; width:100%; gap:3px; }",
-        ".zcp-pane-kpi-val { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.6px; font-weight:800; line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
-        ".zcp-pane-kpi-lbl { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:7px; font-weight:700; letter-spacing:0.03em; opacity:0.78; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }",
+        ".zcp-pane-kpi:hover { border-color:#d97706; background:rgba(251,191,36,0.12); }",
+        "@media (prefers-color-scheme: dark) { .zcp-pane-kpi:hover { border-color:#fbbf24; background:rgba(251,191,36,0.14); } }",
+        ".zcp-pane-kpi.is-selected { border-color:#f59e0b; background:rgba(251,191,36,0.18); box-shadow:inset 0 0 0 1px rgba(245,158,11,0.42); }",
+        "@media (prefers-color-scheme: dark) { .zcp-pane-kpi.is-selected { border-color:#fbbf24; background:rgba(251,191,36,0.22); } }",
+        ".zcp-pane-kpi-top { display:flex; align-items:center; justify-content:space-between; width:100%; gap:2.5px; }",
+        ".zcp-pane-kpi-val { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.3px; font-weight:800; line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+        ".zcp-pane-kpi-lbl { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:6.6px; font-weight:750; letter-spacing:0.02em; opacity:0.82; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }",
         ".zcp-pane-console { display:flex; align-items:center; gap:4px; padding:3px 6px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.2); background:rgba(15,23,42,0.06); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.6px; opacity:0.86; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-console { background:rgba(2,6,23,0.48); } }",
         ".zcp-pane-pills { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:3.5px; align-items:center; min-width:0; }",
@@ -3656,7 +3663,7 @@
 
       const titles = mk("div", "zcp-pane-titles");
       const titleRow = mk("div", "zcp-pane-title-row");
-      titleRow.appendChild(mk("div", "zcp-pane-title", "Provenance Shield"));
+      titleRow.appendChild(mk("div", "zcp-pane-title", "Citation Provenance"));
 
       const rightCluster = mk("div", "zcp-pane-right");
       const mkSvgIcon = (kind) => {
@@ -3674,6 +3681,15 @@
           svg.appendChild(mkSvgEl("path", { d: "M3.5 3.5h2.5 M12 3.5h2.5 M4.8 3.5v4.7a4.2 4.2 0 0 0 8.4 0V3.5" }));
           svg.appendChild(mkSvgEl("path", { d: "M9 12.4v3.1a4.8 4.8 0 0 0 9.6 0v-2.7" }));
           svg.appendChild(mkSvgEl("circle", { cx: 18.6, cy: 10.2, r: 2.3 }));
+        } else if (kind === "refresh") {
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("fill", "none");
+          svg.setAttribute("stroke", "currentColor");
+          svg.setAttribute("stroke-width", "2.2");
+          svg.setAttribute("stroke-linecap", "round");
+          svg.setAttribute("stroke-linejoin", "round");
+          svg.appendChild(mkSvgEl("path", { d: "M21 12a9 9 0 1 1-2.64-6.36" }));
+          svg.appendChild(mkSvgEl("polyline", { points: "21 3 21 9 15 9" }));
         } else {
           svg.setAttribute("viewBox", "0 0 16 16");
           const txt = mkSvgEl("text", { x: 8, y: 12.5, "text-anchor": "middle", "font-family": "Inter, system-ui, -apple-system, sans-serif", "font-size": 13, "font-weight": 900, fill: "currentColor" });
@@ -3683,9 +3699,33 @@
         return svg;
       };
 
+      const refBtn = mk("button", "zcp-pane-icon-btn");
+      refBtn.setAttribute("type", "button");
+      refBtn.setAttribute("title", "Refresh Citation Provenance audit & offline retraction watch");
+      refBtn.setAttribute("aria-label", "Refresh Citation Provenance");
+      refBtn.appendChild(mkSvgIcon("refresh"));
+      refBtn.addEventListener("click", async () => {
+        try {
+          if (_paneDemoAudit && core && typeof core.runDemoProvenanceAudit === "function") {
+            _paneDemoAudit = await core.runDemoProvenanceAudit();
+            renderItemPaneContent(doc, body, item, localShield);
+            return;
+          }
+          const freshLocal = await checkLocalRetractionsForItems([item]);
+          const hasNotes = getItemTypeName(item, zotero) === "note" || (typeof item.getNotes === "function" && (item.getNotes() || []).length > 0);
+          if (hasNotes) {
+            await auditNoteItem(item, { openWindow: false });
+          }
+          renderItemPaneContent(doc, body, item, freshLocal);
+        } catch (e) {
+          logError(e);
+        }
+      });
+      rightCluster.appendChild(refBtn);
+
       const docBtn = mk("button", "zcp-pane-doc-btn");
       docBtn.setAttribute("type", "button");
-      docBtn.setAttribute("title", "Organon Suite Doctor (F4) — Troubleshoot Provenance Shield or report a privacy-scrubbed GitHub issue");
+      docBtn.setAttribute("title", "Organon Suite Doctor (F4) — Troubleshoot Citation Provenance or report a privacy-scrubbed GitHub issue");
       docBtn.setAttribute("aria-label", "Organon Suite Doctor");
       docBtn.appendChild(mkSvgIcon("doctor"));
       docBtn.addEventListener("click", () => {
@@ -3897,26 +3937,79 @@
 
       const kpis = mk("div", "zcp-pane-kpis");
       const pageCount = Number(sSum.wrongPage || 0) + Number(sSum.quotesMissingLocator || 0);
-      const shieldVal = isRetracted ? "ALERT" : cachedStatus === "concern" ? "ERRAT" : cachedStatus === "preprint-upgraded" ? "UPGRD" : "CLEAN";
-      const shieldCol = isRetracted ? (isDark ? "#f87171" : "#dc2626") : cachedStatus === "concern" || cachedStatus === "preprint-upgraded" ? (isDark ? "#fbbf24" : "#b45309") : (isDark ? "#34d399" : "#047857");
-      for (const [kLbl, kVal, kCol, isLit] of [
-        ["EXACT", last ? String(Number(sSum.exact || 0)) : "—", isDark ? "#34d399" : "#047857", Boolean(last && Number(sSum.exact || 0) > 0)],
-        ["VARIANCE", last ? String(Number(sSum.variance || 0)) : "—", isDark ? "#fbbf24" : "#b45309", Boolean(last && Number(sSum.variance || 0) > 0)],
-        ["PAGE #", last ? String(pageCount) : "—", pageCount > 0 ? (isDark ? "#fb923c" : "#c2410c") : (isDark ? "#34d399" : "#047857"), Boolean(last)],
-        ["MISS REF", last ? String(Number(sSum.missingReferences || 0)) : "—", Number(sSum.missingReferences || 0) > 0 ? (isDark ? "#f87171" : "#dc2626") : (isDark ? "#34d399" : "#047857"), Boolean(last)],
-        ["DOI", doi ? "LINKED" : "NONE", doi ? (isDark ? "#34d399" : "#047857") : "#94a3b8", Boolean(doi)],
-        ["SHIELD", shieldVal, shieldCol, true],
-      ]) {
-        const cell = mk("div", "zcp-pane-kpi");
+      const unverifCount = Number(sSum.unverified || 0) + Number(sSum.uncitedQuotes || 0);
+      const missRefCount = Number(sSum.missingReferences || 0);
+      const orphanCount = Number(sSum.orphanReferences || 0);
+      const noSrcCount = Number(sSum.sourceUnavailable || 0);
+      const shieldVal = isRetracted
+        ? "ALERT"
+        : cachedStatus === "concern"
+          ? "ERRAT"
+          : cachedStatus === "preprint-upgraded"
+            ? "UPGRD"
+            : doi
+              ? "CLEAN"
+              : "0 DOI";
+      const shieldCol = isRetracted
+        ? (isDark ? "#f87171" : "#dc2626")
+        : cachedStatus === "concern" || cachedStatus === "preprint-upgraded"
+          ? (isDark ? "#fbbf24" : "#b45309")
+          : doi
+            ? (isDark ? "#34d399" : "#047857")
+            : "#94a3b8";
+      const okCol = isDark ? "#34d399" : "#047857";
+      const warnCol = isDark ? "#fbbf24" : "#b45309";
+      const orangeCol = isDark ? "#fb923c" : "#c2410c";
+      const badCol = isDark ? "#f87171" : "#dc2626";
+      const violetCol = isDark ? "#c4b5fd" : "#6d28d9";
+      const lampSpecs = [
+        { id: "exact", lbl: "EXACT", val: last ? String(Number(sSum.exact || 0)) : "—", col: okCol, lit: Boolean(last && Number(sSum.exact || 0) > 0), tip: "Exact verbatim matches (click to filter findings)" },
+        { id: "variance", lbl: "VARIANCE", val: last ? String(Number(sSum.variance || 0)) : "—", col: warnCol, lit: Boolean(last && Number(sSum.variance || 0) > 0), tip: "Minor punctuation or capitalization variances (click to filter)" },
+        { id: "page", lbl: "PAGE #", val: last ? String(pageCount) : "—", col: pageCount > 0 ? orangeCol : okCol, lit: Boolean(last), tip: `${Number(sSum.wrongPage || 0)} wrong page(s), ${Number(sSum.quotesMissingLocator || 0)} missing locator(s) (click to filter)` },
+        { id: "unverified", lbl: "UNVERIF", val: last ? String(unverifCount) : "—", col: unverifCount > 0 ? badCol : okCol, lit: Boolean(last), tip: `${Number(sSum.unverified || 0)} unverified quote(s), ${Number(sSum.uncitedQuotes || 0)} uncited quote(s) (click to filter)` },
+        { id: "missing-ref", lbl: "MISS REF", val: last ? String(missRefCount) : "—", col: missRefCount > 0 ? badCol : okCol, lit: Boolean(last), tip: "Cited in prose but missing from bibliography (click to open Findings)" },
+        { id: "orphan", lbl: "ORPHAN", val: last ? String(orphanCount) : "—", col: orphanCount > 0 ? violetCol : "#94a3b8", lit: Boolean(last && orphanCount > 0), tip: "Listed in references but uncited in text (click to open Findings)" },
+        { id: "no-src", lbl: "NO SRC", val: last ? String(noSrcCount) : "—", col: noSrcCount > 0 ? warnCol : "#94a3b8", lit: Boolean(last && noSrcCount > 0), tip: "Source PDF unavailable locally (click to filter)" },
+        { id: "shield", lbl: isRetracted ? "RETRACT" : "SHIELD", val: shieldVal, col: shieldCol, lit: Boolean(doi || isRetracted), tip: isRetracted ? "Retracted DOI flagged — click to inspect Shield" : (doi ? `DOI ${doi} — click to check Crossref & OpenAlex retractions` : "No DOI on selected item") },
+      ];
+      for (const lp of lampSpecs) {
+        const isSel = _paneFindingFilter === lp.id;
+        const cell = mk("button", "zcp-pane-kpi" + (isSel ? " is-selected" : ""));
+        cell.setAttribute("type", "button");
+        cell.setAttribute("aria-pressed", isSel ? "true" : "false");
+        cell.setAttribute("title", lp.tip);
         const top = mk("div", "zcp-pane-kpi-top");
         const dot = mk("span", "zcp-pane-dot");
-        dot.style.backgroundColor = isLit ? kCol : "#64748b";
+        dot.style.backgroundColor = lp.lit ? lp.col : "#64748b";
         top.appendChild(dot);
-        const vEl = mk("span", "zcp-pane-kpi-val", kVal);
-        if (isLit) vEl.style.color = kCol;
+        const vEl = mk("span", "zcp-pane-kpi-val", lp.val);
+        if (lp.lit) vEl.style.color = lp.col;
         top.appendChild(vEl);
         cell.appendChild(top);
-        cell.appendChild(mk("span", "zcp-pane-kpi-lbl", kLbl));
+        cell.appendChild(mk("span", "zcp-pane-kpi-lbl", lp.lbl));
+        cell.addEventListener("click", async () => {
+          if (lp.id === "shield") {
+            if (_paneDemoAudit) {
+              openAuditWindow({ tab: "shield", bundle: _paneDemoAudit });
+              return;
+            }
+            if (doi) {
+              await checkItemsShield([item], { runNetwork: true });
+              const freshLocal = await checkLocalRetractionsForItems([item]);
+              renderItemPaneContent(doc, body, item, freshLocal);
+            } else {
+              openAuditWindow({ tab: "shield" });
+            }
+            return;
+          }
+          if (!last) return;
+          if ((lp.id === "missing-ref" && missRefCount > 0) || (lp.id === "orphan" && orphanCount > 0)) {
+            openAuditWindow({ tab: "findings" });
+            return;
+          }
+          _paneFindingFilter = _paneFindingFilter === lp.id ? "all" : lp.id;
+          renderItemPaneContent(doc, body, item, localShield);
+        });
         kpis.appendChild(cell);
       }
       bezel.appendChild(kpis);
@@ -3929,12 +4022,22 @@
 
       if (last && Array.isArray(last.results) && last.results.length) {
         const allRes = last.results;
+        const hasNoLoc = (r) => !(r && r.citation && r.citation.locator && Array.isArray(r.citation.locator.labels) && r.citation.locator.labels.length);
         const flagged = allRes.filter((r) => {
           const st = r && r.verification && r.verification.status;
-          const noLoc = !(r && r.citation && r.citation.locator && Array.isArray(r.citation.locator.labels) && r.citation.locator.labels.length);
-          return (st && st !== "exact") || noLoc;
+          return (st && st !== "exact") || hasNoLoc(r);
         });
         const exactOnly = allRes.filter((r) => r && r.verification && r.verification.status === "exact");
+        const matchLampFilter = (r, fKey) => {
+          const st = String((r && r.verification && r.verification.status) || "");
+          if (fKey === "exact") return st === "exact";
+          if (fKey === "variance") return st === "variance";
+          if (fKey === "page") return st === "wrong-page" || st === "wrong_page" || hasNoLoc(r);
+          if (fKey === "unverified") return st === "unverified" || st === "not-found" || !(r && r.citation);
+          if (fKey === "no-src") return st === "source-unavailable" || st === "no-source";
+          if (fKey === "flagged") return (st && st !== "exact") || hasNoLoc(r);
+          return true;
+        };
 
         const filterBar = mk("div", "zcp-pane-pills");
         for (const [fId, fLbl, fCnt] of [
@@ -3952,7 +4055,7 @@
         }
         wrap.appendChild(filterBar);
 
-        const shownList = _paneFindingFilter === "flagged" ? flagged : _paneFindingFilter === "exact" ? exactOnly : allRes;
+        const shownList = _paneFindingFilter === "all" ? allRes : allRes.filter((r) => matchLampFilter(r, _paneFindingFilter));
         if (shownList.length) {
           const diffsWrap = mk("div", "zcp-pane-diffs");
           for (let fi = 0; fi < Math.min(4, shownList.length); fi++) {
@@ -3986,10 +4089,19 @@
       const btnRow = mk("div", "zcp-pane-acts");
       const btnAudit = mk("button", "zcp-pane-btn is-primary", "🛡️ Audit Notes");
       btnAudit.type = "button";
-      btnAudit.addEventListener("click", async () => {
+      btnAudit.title = "Audit notes on this item inline (Shift+Click to open Audit Workspace)";
+      btnAudit.addEventListener("click", async (ev) => {
         _paneDemoAudit = null;
-        openAuditWindow({ tab: "findings" });
-        await auditNoteItem(item);
+        if (ev && ev.shiftKey) {
+          openAuditWindow({ tab: "findings" });
+        }
+        const hasNotes = getItemTypeName(item, zotero) === "note" || (typeof item.getNotes === "function" && (item.getNotes() || []).length > 0);
+        if (!hasNotes) {
+          openAuditWindow({ tab: "findings" });
+          return;
+        }
+        await auditNoteItem(item, { openWindow: Boolean(ev && ev.shiftKey) });
+        renderItemPaneContent(doc, body, item, localShield);
       });
       const btnDocx = mk("button", "zcp-pane-btn", "📄 .docx/.odt");
       btnDocx.type = "button";
@@ -4017,13 +4129,77 @@
         }
         renderItemPaneContent(doc, body, item, localShield);
       });
-      const btnOpen = mk("button", "zcp-pane-btn is-wide", "↗ Open Provenance Workspace");
-      btnOpen.type = "button";
-      btnOpen.addEventListener("click", () => openAuditWindow({ tab: "findings" }));
       btnRow.appendChild(btnAudit);
       btnRow.appendChild(btnDocx);
       btnRow.appendChild(btnDois);
       btnRow.appendChild(btnDemo);
+
+      if (last && core && typeof core.buildCertificateMarkdown === "function") {
+        const buildScrubbedCertMd = async () => {
+          const rawMd = core.buildCertificateMarkdown(last, activeShield, {
+            pluginVersion: runtimeVersion,
+            title: _paneDemoAudit ? "Demo Provenance Audit" : (extractItemTitle(item) || formatItemByline(item)),
+          });
+          return scrubCertificateTextForIrbFailClosed(rawMd);
+        };
+        const btnCert = mk("button", "zcp-pane-btn", "📜 Certificate (.md)");
+        btnCert.type = "button";
+        btnCert.title = _paneDemoAudit
+          ? "Copy in-memory Demo Certificate (.md) to clipboard"
+          : "Save IRB-scrubbed Provenance Certificate Note in Zotero (Alt+Click to copy Markdown)";
+        btnCert.addEventListener("click", async (ev) => {
+          try {
+            const certMd = await buildScrubbedCertMd();
+            if (_paneDemoAudit || (ev && ev.altKey)) {
+              try {
+                zotero?.Utilities?.Internal?.copyTextToClipboard?.(certMd);
+              } catch (_) {}
+              btnCert.textContent = "✓ Copied (.md)";
+            } else {
+              const bundleForNote = _paneDemoAudit || lastAuditState || { audit: last, shield: activeShield, label: extractItemTitle(item) || item.key };
+              await saveCertificateAsZoteroNote(bundleForNote, { parentItem: item.isRegularItem?.() ? item : null });
+              btnCert.textContent = "✓ Saved Note";
+            }
+          } catch (e) {
+            logError(e);
+          }
+        });
+        btnRow.appendChild(btnCert);
+
+        const triageShareApi = zotero?.TaxonomyTriage?.api;
+        if (triageShareApi && typeof triageShareApi.stageAssetsInShareKit === "function") {
+          const btnShare = mk("button", "zcp-pane-btn", "🎁 + Share Kit");
+          btnShare.type = "button";
+          btnShare.title = "Stage IRB-scrubbed Provenance Certificate (.md) into Command Center Colleague Share Kit";
+          btnShare.addEventListener("click", async () => {
+            try {
+              const certMd = await buildScrubbedCertMd();
+              const itemTitle = _paneDemoAudit ? "Demo Audit" : (extractItemTitle(item) || item.key || "Item");
+              const safeSlug = String(item.key || "demo").replace(/[^a-zA-Z0-9_-]+/g, "_");
+              await triageShareApi.stageAssetsInShareKit(
+                [
+                  {
+                    id: `zcp_cert_${safeSlug}`,
+                    title: `Provenance Certificate — ${itemTitle}`,
+                    fileName: `Provenance_Certificate_${safeSlug}.md`,
+                    ext: ".md",
+                    collection: "L4 Citation Provenance",
+                    content: certMd,
+                  },
+                ],
+                { parentWin: win, openShareTab: true }
+              );
+            } catch (e) {
+              logError(e);
+            }
+          });
+          btnRow.appendChild(btnShare);
+        }
+      }
+
+      const btnOpen = mk("button", "zcp-pane-btn is-wide", "↗ Open Provenance Workspace");
+      btnOpen.type = "button";
+      btnOpen.addEventListener("click", () => openAuditWindow({ tab: "findings" }));
       btnRow.appendChild(btnOpen);
       wrap.appendChild(btnRow);
       body.appendChild(wrap);
