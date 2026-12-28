@@ -5,7 +5,7 @@
         {
           "version": "1.1.0",
           "update_link": "https://github.com/Asstrole/zotero-citation-provenance/releases/download/v1.1.0/zotero-citation-provenance.xpi",
-          "update_hash": "sha512:6fc11906552e3861ddeab971d41514bb793044fa6975a84daaaf4bec7a2de4fa68c43ad4d28ae29b48e0eaf38d911757118351106bc400a8e75ab905d58cc36d",
+          "update_hash": "sha512:4fe1d86292b03beefa3b534a5ab1e55a8d421ed2e142e9f6f63b9cd9098e1ffbac3d4393354f9ebe0ff38df6064a02c8c2fb907507021cc6322dc19ba5fdef9f",
           "applications": {
             "zotero": {
               "strict_min_version": "6.999",
