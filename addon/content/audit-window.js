@@ -1142,6 +1142,14 @@
         sourcePluginId: "zotero-citation-provenance@asstrole",
         sourcePluginName: m.title || "Citation Provenance Dialog",
       }));
+      if (typeof AporiaPipelineGuideZotero.createGuideIconButton === "function" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        mRight.appendChild(AporiaPipelineGuideZotero.createGuideIconButton(doc, {
+          title: "Open Citation Provenance Retraction Shield Guide",
+          onClick: () => {
+            AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "citation-provenance", { initialTab: "retraction-loop" });
+          },
+        }));
+      }
       mHead.appendChild(mRight);
     }
     card.appendChild(mHead);
@@ -1369,7 +1377,15 @@
     btnPrefs.addEventListener("click", () => state.api?.openPreferencesPane?.());
     const openProvenanceStudioGuide = () => {
       if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        const tabMap = {
+          findings: "verbatim-cascade",
+          quotes: "verbatim-cascade",
+          notes: "docx-formats",
+          shield: "retraction-loop",
+          certificate: "certificates-print",
+        };
         AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "citation-provenance", {
+          initialTab: tabMap[state.tab] || state.tab || "verbatim-cascade",
           actions: [
             {
               label: "🧪 Try Demo Audit",
