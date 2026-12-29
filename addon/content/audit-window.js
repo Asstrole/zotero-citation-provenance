@@ -1055,9 +1055,13 @@
     const stageBundleInShareKit = async () => {
       try {
         const z = (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+        const pgz =
+          (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+          (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+          (z && z.AporiaPipelineGuideZotero);
         const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
-        if (typeof stageFn !== "function") {
-          setStatus("Enable Taxonomy Triage to stage Provenance Certificates into the Colleague Share Kit Cart.", "warn");
+        if ((!pgz || typeof pgz.stageZoteroShareKitAssets !== "function") && typeof stageFn !== "function") {
+          setStatus("Share Kit Cart runtime unavailable.", "warn");
           return;
         }
         let rawMd = state.api.buildCertificateMarkdown(bundle, { note: bundle.label, date });
@@ -1066,28 +1070,38 @@
           rawMd = await state.api.scrubCertificateTextForIrbFailClosed(rawMd);
           rawCsv = await state.api.scrubCertificateTextForIrbFailClosed(rawCsv);
         }
-        await stageFn(
-          [
-            {
-              id: `ext_prov_md_${slug}_${date}`,
-              title: `Provenance Certificate (.md) — ${bundle.label || slug}`,
-              fileName: `Provenance_Certificate_${slug}_${date}.md`,
-              ext: ".md",
-              content: rawMd,
-              tags: ["#citation-provenance", "#provenance-certificate"],
-            },
-            {
-              id: `ext_prov_csv_${slug}_${date}`,
-              title: `Provenance Matrix (.csv) — ${bundle.label || slug}`,
-              fileName: `Provenance_Certificate_${slug}_${date}.csv`,
-              ext: ".csv",
-              content: rawCsv,
-              tags: ["#citation-provenance", "#provenance-certificate"],
-            },
-          ],
-          { parentWin: window, openShareTab: true }
-        );
-        setStatus("Staged .md and .csv Provenance Certificates into Colleague Share Kit Cart.");
+        const payload = [
+          {
+            id: `ext_prov_md_${slug}_${date}`,
+            title: `Provenance Certificate (.md) — ${bundle.label || slug}`,
+            fileName: `Provenance_Certificate_${slug}_${date}.md`,
+            ext: ".md",
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            content: rawMd,
+            tags: ["#citation-provenance", "#provenance-certificate"],
+          },
+          {
+            id: `ext_prov_csv_${slug}_${date}`,
+            title: `Provenance Matrix (.csv) — ${bundle.label || slug}`,
+            fileName: `Provenance_Certificate_${slug}_${date}.csv`,
+            ext: ".csv",
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            content: rawCsv,
+            tags: ["#citation-provenance", "#provenance-certificate"],
+          },
+        ];
+        if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+          await pgz.stageZoteroShareKitAssets(window, payload, {
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            openShareTab: false,
+          });
+        } else {
+          await stageFn(payload, { parentWin: window, openShareTab: false });
+        }
+        setStatus("🎁 Staged .md and .csv Provenance Certificates in 🛒 Colleague Share Kit.");
       } catch (e) {
         setStatus(`Share Kit staging failed: ${e.message || e}`, "error");
       }
@@ -1310,9 +1324,13 @@
         return;
       }
       const z = (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+      const pgz =
+        (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+        (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+        (z && z.AporiaPipelineGuideZotero);
       const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
-      if (typeof stageFn !== "function") {
-        setStatus("Enable Taxonomy Triage to stage Provenance Certificates into the Colleague Share Kit Cart.", "warn");
+      if ((!pgz || typeof pgz.stageZoteroShareKitAssets !== "function") && typeof stageFn !== "function") {
+        setStatus("Share Kit Cart runtime unavailable.", "warn");
         return;
       }
       try {
@@ -1324,28 +1342,38 @@
           rawMd = await state.api.scrubCertificateTextForIrbFailClosed(rawMd);
           rawCsv = await state.api.scrubCertificateTextForIrbFailClosed(rawCsv);
         }
-        await stageFn(
-          [
-            {
-              id: `ext_prov_md_${slug}_${date}`,
-              title: `Provenance Certificate (.md) — ${cur.label || slug}`,
-              fileName: `Provenance_Certificate_${slug}_${date}.md`,
-              ext: ".md",
-              content: rawMd,
-              tags: ["#citation-provenance", "#provenance-certificate"],
-            },
-            {
-              id: `ext_prov_csv_${slug}_${date}`,
-              title: `Provenance Matrix (.csv) — ${cur.label || slug}`,
-              fileName: `Provenance_Certificate_${slug}_${date}.csv`,
-              ext: ".csv",
-              content: rawCsv,
-              tags: ["#citation-provenance", "#provenance-certificate"],
-            },
-          ],
-          { parentWin: window, openShareTab: true }
-        );
-        setStatus("Staged .md and .csv Provenance Certificates into Colleague Share Kit Cart.");
+        const payload = [
+          {
+            id: `ext_prov_md_${slug}_${date}`,
+            title: `Provenance Certificate (.md) — ${cur.label || slug}`,
+            fileName: `Provenance_Certificate_${slug}_${date}.md`,
+            ext: ".md",
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            content: rawMd,
+            tags: ["#citation-provenance", "#provenance-certificate"],
+          },
+          {
+            id: `ext_prov_csv_${slug}_${date}`,
+            title: `Provenance Matrix (.csv) — ${cur.label || slug}`,
+            fileName: `Provenance_Certificate_${slug}_${date}.csv`,
+            ext: ".csv",
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            content: rawCsv,
+            tags: ["#citation-provenance", "#provenance-certificate"],
+          },
+        ];
+        if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+          await pgz.stageZoteroShareKitAssets(window, payload, {
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            openShareTab: false,
+          });
+        } else {
+          await stageFn(payload, { parentWin: window, openShareTab: false });
+        }
+        setStatus("🎁 Staged .md and .csv Provenance Certificates in 🛒 Colleague Share Kit.");
       } catch (e) {
         setStatus(`Share Kit staging failed: ${e.message || e}`, "error");
       }

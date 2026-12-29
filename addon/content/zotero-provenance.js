@@ -9,7 +9,7 @@
   const PREF_PREFIX = "extensions.zotero.citation-provenance.";
   const PLUGIN_ID = "zotero-citation-provenance";
   const DEFAULT_ADDON_ID = "zotero-citation-provenance@asstrole";
-  const DEFAULT_VERSION = "1.1.4";
+  const DEFAULT_VERSION = "1.1.5";
   const MAX_SOURCE_CACHE = 24;
   const PROVENANCE_TAG = "#citation-provenance";
   const CERTIFICATE_TAG = "#provenance-certificate";
@@ -4185,29 +4185,42 @@
         });
         btnRow.appendChild(btnCert);
 
+        const pgz =
+          (win && win.AporiaPipelineGuideZotero) ||
+          (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+          zotero?.AporiaPipelineGuideZotero;
         const triageShareApi = zotero?.TaxonomyTriage?.api;
-        if (triageShareApi && typeof triageShareApi.stageAssetsInShareKit === "function") {
+        if ((pgz && typeof pgz.stageZoteroShareKitAssets === "function") || (triageShareApi && typeof triageShareApi.stageAssetsInShareKit === "function")) {
           const btnShare = mk("button", "zcp-pane-btn", "🎁 + Share Kit");
           btnShare.type = "button";
-          btnShare.title = "Stage IRB-scrubbed Provenance Certificate (.md) into Command Center Colleague Share Kit";
+          btnShare.title = "Stage IRB-scrubbed Provenance Certificate (.md) into your 🛒 Colleague Share Kit";
           btnShare.addEventListener("click", async () => {
             try {
               const certMd = await buildScrubbedCertMd();
               const itemTitle = _paneDemoAudit ? "Demo Audit" : (extractItemTitle(item) || item.key || "Item");
               const safeSlug = String(item.key || "demo").replace(/[^a-zA-Z0-9_-]+/g, "_");
-              await triageShareApi.stageAssetsInShareKit(
-                [
-                  {
-                    id: `zcp_cert_${safeSlug}`,
-                    title: `Provenance Certificate — ${itemTitle}`,
-                    fileName: `Provenance_Certificate_${safeSlug}.md`,
-                    ext: ".md",
-                    collection: "L4 Citation Provenance",
-                    content: certMd,
-                  },
-                ],
-                { parentWin: win, openShareTab: true }
-              );
+              const payload = [
+                {
+                  id: `zcp_cert_${safeSlug}`,
+                  title: `Provenance Certificate — ${itemTitle}`,
+                  fileName: `Provenance_Certificate_${safeSlug}.md`,
+                  ext: ".md",
+                  stageId: "l4",
+                  collection: "L4 Citation Provenance",
+                  sourceLabel: "Citation Provenance",
+                  content: certMd,
+                },
+              ];
+              if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+                await pgz.stageZoteroShareKitAssets(win, payload, {
+                  stageId: "l4",
+                  sourceLabel: "Citation Provenance",
+                  openShareTab: false,
+                });
+              } else {
+                await triageShareApi.stageAssetsInShareKit(payload, { parentWin: win, openShareTab: false });
+              }
+              btnShare.textContent = "✓ In 🛒 Kit";
             } catch (e) {
               logError(e);
             }
