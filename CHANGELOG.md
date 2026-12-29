@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.2] - 2026-12-29
+
+- Complete 14-stage `L0 → L5` Zotero main suite menu & 11-icon `Apps ▾` companion bar (including `Qualitative Studio`, `Synthesis Matrix`, `Evidence Loom`, `Vault Fleet Sync`, and `YAML Property Map`).
+
 ## [1.1.1] - 2026-12-28
 
 - Multi-hop Dark/Light Item-Pane theme sync, optional `22px` Zotero bottom status bar & smart-sorted L0-L5 Violet Orb menu, 2-tier Aporia Orb sizing, and active-tab `[?]` Visual Studio Guide routing.
