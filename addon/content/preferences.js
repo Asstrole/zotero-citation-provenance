@@ -66,11 +66,13 @@ window.CitationProvenancePrefs = {
     while (host.firstChild) host.removeChild(host.firstChild);
     const reg = Zotero.ResearcherSuiteRegistry;
     const expected = [
+      { id: "zotero-library-sentinel", label: "L0 Library Sentinel" },
       { id: "zotero-taxonomy-notetaker", label: "L1 Note-Taker" },
+      { id: "zotero-qualitative-studio", label: "L1.5 Qualitative Studio" },
       { id: "zotero-taxonomy-triage", label: "L2 Taxonomy Triage" },
       { id: "zotero-taxonomy-constellation", label: "L3 Constellation" },
+      { id: "zotero-evidence-loom", label: "L3.5 Evidence Loom" },
       { id: "zotero-citation-provenance", label: "L4 Citation Provenance" },
-      { id: "zotero-library-sentinel", label: "Hygiene · Library Sentinel" },
       { id: "zotero-atelier-organon", label: "L5 Atelier Organon" },
     ];
     for (const item of expected) {

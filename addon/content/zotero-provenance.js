@@ -9,7 +9,7 @@
   const PREF_PREFIX = "extensions.zotero.citation-provenance.";
   const PLUGIN_ID = "zotero-citation-provenance";
   const DEFAULT_ADDON_ID = "zotero-citation-provenance@asstrole";
-  const DEFAULT_VERSION = "1.1.3";
+  const DEFAULT_VERSION = "1.1.4";
   const MAX_SOURCE_CACHE = 24;
   const PROVENANCE_TAG = "#citation-provenance";
   const CERTIFICATE_TAG = "#provenance-certificate";
@@ -3810,6 +3810,16 @@
           },
         },
         {
+          ok: Boolean(zotero?.QualitativeStudio),
+          color: isDark ? "#e879f9" : "#a21caf",
+          tip: "L1.5 · Qualitative Studio — Open CAQDAS, Transcripts & REFI-QDA",
+          path: "M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l3.58-3.58c.94-.94.94-2.48 0-3.42L9 5Z M6 9.01V9 M15 5l6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19",
+          run: () => {
+            const api = zotero.QualitativeStudio && (zotero.QualitativeStudio.openWindow ? zotero.QualitativeStudio : zotero.QualitativeStudio.api);
+            if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
+          },
+        },
+        {
           ok: Boolean(zotero?.TaxonomyTriage?.api?.openCommandCenterWindow),
           color: isDark ? "#38bdf8" : "#0284c7",
           tip: "Aporia Atelier Command Center",
@@ -3825,6 +3835,16 @@
             const api = zotero.TaxonomyConstellation.api || zotero.TaxonomyConstellation;
             if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
             else if (api && typeof api.openConstellationWindow === "function") api.openConstellationWindow(win);
+          },
+        },
+        {
+          ok: Boolean(zotero?.EvidenceLoom),
+          color: isDark ? "#fb923c" : "#c2410c",
+          tip: "L3.5 · Evidence Loom — Open Manuscript Outliner & R&R Studio",
+          path: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65 M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65",
+          run: () => {
+            const api = zotero.EvidenceLoom && (zotero.EvidenceLoom.openWindow ? zotero.EvidenceLoom : zotero.EvidenceLoom.api);
+            if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
           },
         },
         {

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.4] - 2026-12-29
+
+- Unlocked Gecko upward wheel scrolling in the Zotero Item Pane (`overflow-x: clip; overflow-y: visible`), wired `Qualitative Studio` (`L1.5`) and `Evidence Loom` (`L3.5`) into the Item-Pane companion dock, Preferences suite pills, and 18-repo Zotero menus, and added calibrated Aporia Violet scrollbars.
+
 ## [1.1.3] - 2026-12-29
 
 - Hardened Zotero 11 & Flatpak/Wayland `obsidian://aporia-atelier` protocol launcher (`nsIHandlerInfo.launchWithURI` with `docShell` Wayland activation context, `clearMozillaVariables()`, active-vault routing, and launch toast).

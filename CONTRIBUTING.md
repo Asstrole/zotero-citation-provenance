@@ -22,7 +22,7 @@ node scripts/pii-gate.mjs
 - Keep `src/core/provenance-core.js` byte-identical (`cmp -s`) with `obsidian-citation-provenance`.
 - Check Zotero's built-in offline `Zotero.Retractions` database before any opt-in network lookup, and transmit bare DOIs only after explicit user confirmation.
 - Ensure standalone HTML certificates work offline with zero external CDNs and clean `@media print` light-paper tokens.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 
