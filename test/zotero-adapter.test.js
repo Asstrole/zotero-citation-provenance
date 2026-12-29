@@ -498,7 +498,7 @@ test("ResearcherSuiteRegistry self-bootstraps, patches legacy stripping registri
   assert.ok(reg, "self-bootstrapped Zotero.ResearcherSuiteRegistry");
   const entry = reg.getPlugin("zotero-citation-provenance");
   assert.equal(entry.layer, 4);
-  assert.equal(entry.version, "1.1.2");
+  assert.equal(entry.version, "1.1.3");
   assert.equal(typeof entry.getHealth, "function");
   assert.equal(typeof entry.auditNoteItem, "function");
   assert.equal(typeof entry.auditActiveDraft, "function");

@@ -3,9 +3,9 @@
     "zotero-citation-provenance@asstrole": {
       "updates": [
         {
-          "version": "1.1.2",
-          "update_link": "https://github.com/Asstrole/zotero-citation-provenance/releases/download/v1.1.2/zotero-citation-provenance.xpi",
-          "update_hash": "sha512:7f0def4e877289cb56dcec416d2d4f3576d916458bcbd386f95e73e20768f3495283325884fbe35b6bc1314997ac1b84feccdaf20c1177ba3a2eb60e11a7a69f",
+          "version": "1.1.3",
+          "update_link": "https://github.com/Asstrole/zotero-citation-provenance/releases/download/v1.1.3/zotero-citation-provenance.xpi",
+          "update_hash": "sha512:2240e9f0367d2a2242b87c7eff813d0f7e3350450b8b1a5db1ff48499fd224e302338de3855f38c24b9de5b629964527ae3b4580f3afdebf34d716c919ff587f",
           "applications": {
             "zotero": {
               "strict_min_version": "6.999",
