@@ -3488,16 +3488,15 @@
     function ensureItemPaneStyle(doc) {
       if (!doc) return;
       const existing = doc.getElementById(PANE_STYLE_ID);
-      if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "3" : existing._aaRev === "3")) return;
+      if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "4" : existing._aaRev === "4")) return;
       const style = existing || doc.createElementNS(XHTML_NS, "style");
       style.id = PANE_STYLE_ID;
-      style._aaRev = "3";
-      if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "3");
+      style._aaRev = "4";
+      if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "4");
       style.textContent = [
         ".zotero-view-item-main { min-width:0; }",
-        ".zotero-view-item { min-width:0; overflow-x:hidden; }",
         'item-pane-custom-section[data-pane="' + PANE_SECTION_ID + '"], collapsible-section[data-pane="' + PANE_SECTION_ID + '"], collapsible-section[data-pane="' + PANE_SECTION_ID + '"] > .body, .zcp-pane-body { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }',
-        ".zcp-pane { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; color:inherit; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; contain:inline-size; }",
+        ".zcp-pane { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; color:inherit; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:clip; overflow-y:visible; contain:inline-size; }",
         ".zcp-pane-head { position:relative; display:flex; align-items:flex-start; justify-content:space-between; gap:6px; padding:6px 7px; border-radius:8px; border:1px solid rgba(217,119,6,0.3); border-left:2.5px solid #d97706; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04); width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:visible; }",
         "@media (prefers-color-scheme: dark) { .zcp-pane-head { border-color:rgba(251,191,36,0.3); border-left-color:#fbbf24; background:linear-gradient(180deg, rgba(15,23,42,0.76) 0%, rgba(9,14,26,0.90) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.045); } }",
         ".zcp-pane-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
@@ -4254,6 +4253,8 @@
             if (body) renderSeqByBody.set(body, seq);
             const local = await checkLocalRetractionsForItems([item]);
             if (!alive || (body && renderSeqByBody.get(body) !== seq)) return;
+            const foundLocalRetraction = Boolean(local && local.summary && Number(local.summary.retracted || 0) > 0);
+            if (!foundLocalRetraction && body && body.firstChild) return;
             renderItemPaneContent(doc, body, item, local);
           },
         });
