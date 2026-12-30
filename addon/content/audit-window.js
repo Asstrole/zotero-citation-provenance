@@ -1585,6 +1585,37 @@
     renderModal(doc, root);
   }
 
+  async function launchIncomingDraftAudit(draftText, draftLabel) {
+    const clean = typeof draftText === "string" ? draftText : "";
+    if (!clean.trim()) return;
+    state.draftText = clean;
+    state.draftLabel = String(draftLabel || "Evidence Loom Draft");
+    state.demoBundle = null;
+    state.selectedFileFilter = null;
+    state.selectedRowId = null;
+    state.tab = "findings";
+    if (!state.api || typeof state.api.runAuditForMarkdown !== "function") {
+      render();
+      return;
+    }
+    setStatus(`Auditing "${state.draftLabel}" against Zotero library…`, "warn");
+    try {
+      const res = await state.api.runAuditForMarkdown(state.draftText, {
+        label: state.draftLabel,
+        key: `draft:${state.draftLabel}`,
+      });
+      state.selectedFileFilter = null;
+      state.tab = "findings";
+      if (res && res.audit && res.audit.summary) {
+        setStatus(`Draft audit complete (${state.draftLabel}): score ${res.audit.summary.score}/100.`);
+      }
+      render();
+    } catch (e) {
+      setStatus(`Draft audit failed: ${e.message || e}`, "error");
+      render();
+    }
+  }
+
   window.CitationProvenanceUI = {
     init() {
       const io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
@@ -1655,6 +1686,9 @@
           activeTab: state.tab,
         });
       }
+      if (typeof io.initialDraftText === "string" && io.initialDraftText.trim()) {
+        void launchIncomingDraftAudit(io.initialDraftText, io.initialDraftLabel);
+      }
     },
     applyLaunchOptions(opts = {}) {
       if (opts.tab && TAB_META[opts.tab]) state.tab = opts.tab;
@@ -1662,6 +1696,9 @@
         state.showGuide = true;
       }
       render();
+      if (typeof opts.draftText === "string" && opts.draftText.trim()) {
+        void launchIncomingDraftAudit(opts.draftText, opts.draftLabel);
+      }
       if (opts.showGuide && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
         AporiaPipelineGuideZotero.openStudioGuideDialog(document, "citation-provenance", {
           actions: [

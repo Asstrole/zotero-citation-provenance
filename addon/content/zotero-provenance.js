@@ -2945,6 +2945,8 @@
         initialTab,
         initialShowGuide: Boolean(opts.showGuide),
         initialOpenDoctor: Boolean(opts.openDoctor),
+        initialDraftText: typeof opts.draftText === "string" ? opts.draftText : "",
+        initialDraftLabel: String(opts.draftLabel || (opts.draftText ? "Evidence Loom Draft" : "") || ""),
       };
       auditWin = win.openDialog(
         "chrome://citation-provenance/content/audit-window.xhtml",
@@ -3765,11 +3767,21 @@
       });
       rightCluster.appendChild(helpBtn);
 
+      const unifiedOrbTip = (pgZot && pgZot.ZOTERO_UNIFIED_ORB_TIP) || "Aporia Atelier — Click for Suite Cockpit & Plugins · Right-click for Organon Suite Doctor";
       const aaMark = mk("button", "zcp-pane-aa-mark");
       aaMark.setAttribute("type", "button");
-      const hasTriageCc = Boolean(zotero?.TaxonomyTriage?.api?.openCommandCenterWindow);
-      aaMark.setAttribute("title", hasTriageCc ? "Aporia Atelier — Open Command Center" : "Aporia Atelier — Open Audit Workspace");
-      aaMark.setAttribute("aria-label", "Aporia Atelier");
+      aaMark.setAttribute("title", unifiedOrbTip);
+      aaMark.setAttribute("aria-label", unifiedOrbTip);
+      const onZcpOrb = (ev) => {
+        if (ev && ev.defaultPrevented) return;
+        const pg = pgZot || zotero?.AporiaPipelineGuideZotero;
+        if (pg && pg.handleZoteroAporiaOrbActivation) return pg.handleZoteroAporiaOrbActivation(win, doc, aaMark, ev);
+        const cc = zotero?.TaxonomyTriage?.api?.openCommandCenterWindow;
+        if (typeof cc === "function") cc({ parentWin: win, tab: "cockpit" });
+        else openAuditWindow({ tab: "findings" });
+      };
+      aaMark.addEventListener("click", onZcpOrb);
+      aaMark.addEventListener("contextmenu", onZcpOrb);
       const aaSvg = mkSvgEl("svg", { viewBox: "0 0 28 28", width: 13, height: 13, "aria-hidden": "true" });
       aaSvg.appendChild(mkSvgEl("path", { d: "M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2", fill: "none", stroke: isDark ? "#818cf8" : "#4f46e5", "stroke-width": 1.9, "stroke-linecap": "round" }));
       aaSvg.appendChild(mkSvgEl("circle", { cx: 22.3, cy: 5.7, r: 1.6, fill: isDark ? "#c4b5fd" : "#7c3aed" }));
@@ -3777,14 +3789,6 @@
       aaSvg.appendChild(mkSvgEl("line", { x1: 10.6, y1: 15.8, x2: 17.4, y2: 15.8, stroke: "#7c3aed", "stroke-width": 1.5, "stroke-linecap": "round" }));
       aaSvg.appendChild(mkSvgEl("circle", { cx: 14, cy: 15.8, r: 1.75, fill: "#7c3aed", stroke: "#ddd6fe", "stroke-width": 0.9 }));
       aaMark.appendChild(aaSvg);
-      aaMark.addEventListener("click", () => {
-        const cc = zotero?.TaxonomyTriage?.api?.openCommandCenterWindow;
-        if (typeof cc === "function") {
-          cc({ parentWin: win, tab: "objectives" });
-        } else {
-          openAuditWindow({ tab: "findings" });
-        }
-      });
       rightCluster.appendChild(aaMark);
       titleRow.appendChild(rightCluster);
       titles.appendChild(titleRow);
