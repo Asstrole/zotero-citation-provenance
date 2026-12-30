@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Citation Provenance Auditor",
-  "version": "1.1.5",
-  "description": "Layer 4 verbatim quote accuracy, page-locator verification, offline Zotero.Retractions watch, opt-in Crossref & OpenAlex retraction/preprint shield, and standalone OLED audit certificates for Zotero 7–11.",
+  "version": "1.1.6",
+  "description": "Layer 4 verbatim quote accuracy, page-locator verification, offline Zotero.Retractions watch, opt-in Crossref & OpenAlex retraction/preprint shield, and standalone OLED audit certificates for Zotero 7\u201311.",
   "homepage_url": "https://github.com/Asstrole/zotero-citation-provenance",
   "author": "Asstrole",
   "icons": {
