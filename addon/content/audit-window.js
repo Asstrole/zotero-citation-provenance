@@ -672,6 +672,16 @@
             state.api.openPdfAtPage(r.attachmentID, r.pageIndex != null ? r.pageIndex : 0);
           });
           actWrap.appendChild(openBtn);
+          const pgz = doc.defaultView && doc.defaultView.AporiaPipelineGuideZotero;
+          if (pgz && typeof pgz.pairZoteroButtonWithPopout === "function") {
+            const cluster = pgz.pairZoteroButtonWithPopout(
+              doc,
+              openBtn,
+              () => state.api.openPdfAtPage(r.attachmentID, r.pageIndex != null ? r.pageIndex : 0, { openInWindow: true }),
+              { title: "Open PDF at cited page in a standalone Zotero Reader window" }
+            );
+            if (cluster) cluster.addEventListener("click", (ev) => ev.stopPropagation());
+          }
         }
         if (r.parentItemID != null) {
           const selBtn = el(doc, "button", "zcp-mini-btn", "Select Item");
@@ -773,6 +783,15 @@
           openBtn.type = "button";
           openBtn.addEventListener("click", () => state.api.openPdfAtPage(activeRow.attachmentID, activeRow.pageIndex != null ? activeRow.pageIndex : 0));
           btnBar.appendChild(openBtn);
+          const pgz = doc.defaultView && doc.defaultView.AporiaPipelineGuideZotero;
+          if (pgz && typeof pgz.pairZoteroButtonWithPopout === "function") {
+            pgz.pairZoteroButtonWithPopout(
+              doc,
+              openBtn,
+              () => state.api.openPdfAtPage(activeRow.attachmentID, activeRow.pageIndex != null ? activeRow.pageIndex : 0, { openInWindow: true }),
+              { title: "Open PDF at cited page in a standalone Zotero Reader window" }
+            );
+          }
         }
         if (activeRow.parentItemID != null) {
           const selBtn = el(doc, "button", "zcp-btn", "Select Item");

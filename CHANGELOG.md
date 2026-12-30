@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.9] - 2026-12-31
+
+- Dual-Open ([Open PDF (p. X) | ⧉]) standalone Reader window clusters across audited claim and bibliography rows, plus 12-workspace L3 Synthesis Matrix Suite Menu integration.
+
 ## [1.1.8] - 2026-12-30
 
 - Universal [🛒] Share Kit 8-stage Coverage Annunciator & 2x2 Cockpit Bridge, itemized 00_Contents.md archive guard & reader's guide, Zotero 7-11 FilePicker exports, and live colorScheme Light-Mode status bar sync.

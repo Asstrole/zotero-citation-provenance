@@ -9,7 +9,7 @@
   const PREF_PREFIX = "extensions.zotero.citation-provenance.";
   const PLUGIN_ID = "zotero-citation-provenance";
   const DEFAULT_ADDON_ID = "zotero-citation-provenance@asstrole";
-  const DEFAULT_VERSION = "1.1.8";
+  const DEFAULT_VERSION = "1.1.9";
   const MAX_SOURCE_CACHE = 24;
   const PROVENANCE_TAG = "#citation-provenance";
   const CERTIFICATE_TAG = "#provenance-certificate";
@@ -2835,10 +2835,15 @@
 
     // ── Reader & Item Navigation ─────────────────────────────────────────────
 
-    async function openPdfAtPage(attID, pageIndex = 0) {
+    async function openPdfAtPage(attID, pageIndex = 0, opts = {}) {
       if (attID == null || !zotero?.Reader || typeof zotero.Reader.open !== "function") return false;
       const idx = Math.max(0, Number(pageIndex) || 0);
-      await zotero.Reader.open(attID, { pageIndex: idx }, { openInBackground: false });
+      const openInWin = Boolean(opts && opts.openInWindow);
+      const pgz = zotero.AporiaPipelineGuideZotero || null;
+      if (openInWin && pgz && typeof pgz.openZoteroPdfTarget === "function") {
+        return await pgz.openZoteroPdfTarget(attID, { pageIndex: idx, openInWindow: true });
+      }
+      await zotero.Reader.open(attID, { pageIndex: idx }, openInWin ? { openInWindow: true, openInBackground: false } : { openInBackground: false });
       return true;
     }
 
