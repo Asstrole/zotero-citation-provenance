@@ -9,7 +9,7 @@
   const PREF_PREFIX = "extensions.zotero.citation-provenance.";
   const PLUGIN_ID = "zotero-citation-provenance";
   const DEFAULT_ADDON_ID = "zotero-citation-provenance@asstrole";
-  const DEFAULT_VERSION = "1.1.7";
+  const DEFAULT_VERSION = "1.1.8";
   const MAX_SOURCE_CACHE = 24;
   const PROVENANCE_TAG = "#citation-provenance";
   const CERTIFICATE_TAG = "#provenance-certificate";
