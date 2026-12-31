@@ -9,7 +9,7 @@
   const PREF_PREFIX = "extensions.zotero.citation-provenance.";
   const PLUGIN_ID = "zotero-citation-provenance";
   const DEFAULT_ADDON_ID = "zotero-citation-provenance@asstrole";
-  const DEFAULT_VERSION = "1.1.9";
+  const DEFAULT_VERSION = "1.1.10";
   const MAX_SOURCE_CACHE = 24;
   const PROVENANCE_TAG = "#citation-provenance";
   const CERTIFICATE_TAG = "#provenance-certificate";
@@ -147,10 +147,27 @@
       .filter(Boolean);
   }
 
+  function safeAttachmentFilename(item) {
+    if (!item) return "";
+    try {
+      const fn = item.attachmentFilename;
+      if (typeof fn === "string" && fn) return fn;
+    } catch (_) {}
+    try {
+      const rawPath = typeof item.attachmentPath === "string" ? item.attachmentPath : "";
+      if (rawPath) {
+        const leaf = rawPath.replace(/^(?:attachments|storage):/i, "").split(/[/\\]/).filter(Boolean).pop();
+        if (leaf) return leaf;
+      }
+    } catch (_) {}
+    if (typeof item.filename === "string" && item.filename) return item.filename;
+    return "";
+  }
+
   function isVisualBookAttachment(item) {
     if (!item) return false;
     const fields = [
-      item.attachmentFilename,
+      safeAttachmentFilename(item),
       item.filename,
       safeGetField(item, "title"),
     ];
@@ -189,7 +206,7 @@
       } catch (_) {}
     }
     const ct = String(item.attachmentContentType || item.contentType || "");
-    const fn = String(item.attachmentFilename || item.filename || safeGetField(item, "title") || "");
+    const fn = String(safeAttachmentFilename(item) || item.filename || safeGetField(item, "title") || "");
     return /application\/pdf/i.test(ct) || /\.pdf$/i.test(fn);
   }
 
@@ -345,7 +362,8 @@
   function extractItemTitle(item) {
     const t = safeGetField(item, "title").trim();
     if (t) return t;
-    if (item && item.attachmentFilename) return String(item.attachmentFilename);
+    const attFn = safeAttachmentFilename(item);
+    if (attFn) return String(attFn);
     if (item && item.key) return String(item.key);
     return "Untitled Item";
   }

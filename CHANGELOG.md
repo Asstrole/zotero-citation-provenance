@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.10] - 2026-12-31
+
+- Guard cross-OS Windows linked-file attachmentFilename reads across Visual Book detection, PDF attachment checks, and title extraction against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws.
+
 ## [1.1.9] - 2026-12-31
 
 - Dual-Open ([Open PDF (p. X) | ⧉]) standalone Reader window clusters across audited claim and bibliography rows, plus 12-workspace L3 Synthesis Matrix Suite Menu integration.
