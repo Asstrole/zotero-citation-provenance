@@ -1,5 +1,5 @@
-/* Citation Provenance Auditor for Zotero 7+ — Preferences Pane Controller (MIT) */
-/* global Zotero, window, document */
+/* Citation Provenance for Zotero 7+ — Preferences Pane Controller (MIT) */
+/* global Zotero, window, document, AporiaPipelineGuideZotero */
 "use strict";
 
 window.CitationProvenancePrefs = {
@@ -18,6 +18,9 @@ window.CitationProvenancePrefs = {
           sourcePluginId: "zotero-citation-provenance@asstrole",
           sourcePluginName: "Citation Provenance Preferences (Zotero)",
         });
+      }
+      if (pgz && typeof pgz.mountZoteroAvionicsSlots === "function") {
+        pgz.mountZoteroAvionicsSlots(document, document.getElementById("zcp-prefpane"));
       }
       this.renderSuitePills();
       const bind = (id, fn) => {
@@ -78,7 +81,7 @@ window.CitationProvenancePrefs = {
     for (const item of expected) {
       const active = Boolean(reg && typeof reg.getPlugin === "function" && reg.getPlugin(item.id));
       const pill = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
-      pill.className = "zcp-suite-pill" + (active ? " is-active" : "");
+      pill.className = "aa-lcd-readout zcp-suite-pill" + (active ? " is-active" : "");
       const dot = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
       dot.className = "zcp-suite-dot";
       pill.appendChild(dot);

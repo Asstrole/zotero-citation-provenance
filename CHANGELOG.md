@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.11] - 2027-01-01
+
+- Unified Citation Provenance naming parity, 100% zero-<select>/<menulist> Zotero Avionics custom selectors, 4-Archetype Avionics de-pilling across Provenance Shield & claim rows, and live Dark/Light overlay theme watcher.
+
 ## [1.1.10] - 2026-12-31
 
 - Guard cross-OS Windows linked-file attachmentFilename reads across Visual Book detection, PDF attachment checks, and title extraction against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws.

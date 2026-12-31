@@ -12,9 +12,9 @@
     @media (prefers-color-scheme: light) { #zcp-prefpane .zcp-aa-mark { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; } #zcp-prefpane .zcp-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); } }
     #zcp-prefpane .zcp-suite-strip { display: flex; flex-direction: column; gap: 7px; margin-block: 4px 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.42); background: rgba(251, 191, 36, 0.08); }
     #zcp-prefpane .zcp-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    #zcp-prefpane .zcp-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.1); }
+    #zcp-prefpane .zcp-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2.5px 8px; border-radius: 4.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.6px; font-weight: 700; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.1); cursor: default; }
     #zcp-prefpane .zcp-suite-pill.is-active { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); }
-    #zcp-prefpane .zcp-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
+    #zcp-prefpane .zcp-suite-dot { display: inline-block; width: 6.5px; height: 6.5px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
     #zcp-prefpane .zcp-suite-pill.is-active .zcp-suite-dot { background: #34d399; }
     #zcp-prefpane .zcp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px; }
     #zcp-prefpane .zcp-privacy { margin-block: 4px 8px; padding: 8px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.10); font-size: 0.92em; line-height: 1.42; }
@@ -23,7 +23,7 @@
 
   <html:div class="zcp-brand-row">
     <html:img src="chrome://citation-provenance/content/icons/logo-bento.svg" width="76" height="46" alt="" class="zcp-logo-graphic"/>
-    <html:h2>Citation Provenance Auditor</html:h2>
+    <html:h2>Citation Provenance</html:h2>
     <html:button id="zcp-pref-aa-mark" type="button" class="zcp-aa-mark" title="Aporia Atelier · Click to open Command Center or Audit Workspace">
       <html:img src="chrome://citation-provenance/content/icons/aporia-atelier.svg" width="15" height="15" alt=""/>
       <html:span>Aporia Atelier</html:span>
@@ -81,12 +81,11 @@
     </html:div>
     <html:div class="zcp-row">
       <label value="Default Audit Window theme:"/>
-      <menulist preference="extensions.zotero.citation-provenance.window.theme" native="true">
-        <menupopup>
-          <menuitem value="dark" label="Eye-Safe OLED Near-Black (#05070a)"/>
-          <menuitem value="light" label="Archival Light Paper"/>
-        </menupopup>
-      </menulist>
+      <html:div id="zcp-pref-scope"
+                class="aa-zavio-slot"
+                data-aa-pref="extensions.zotero.citation-provenance.window.theme"
+                data-aa-heading="DEFAULT AUDIT WINDOW THEME"
+                data-aa-options="auto::Follow Zotero Theme (Recommended)||dark::Eye-Safe OLED Near-Black (#05070a)||light::Archival Light Paper"></html:div>
     </html:div>
   </groupbox>
 </vbox>

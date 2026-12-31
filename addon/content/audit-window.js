@@ -1,7 +1,7 @@
-/* Citation Provenance Auditor for Zotero 7+ — Standalone OLED Audit Window Controller (MIT)
+/* Citation Provenance for Zotero 7+ — Standalone OLED Audit Window Controller (MIT)
  * 100% pure DOM rendering (createElement / createElementNS / DOMParser + importNode).
  */
-/* global window, document, DOMParser, Zotero, Services, Components, IOUtils, CitationProvenanceCore */
+/* global window, document, DOMParser, Zotero, Services, Components, IOUtils, CitationProvenanceCore, AporiaPipelineGuideZotero */
 "use strict";
 
 (function () {
@@ -151,32 +151,68 @@
   }
 
   function renderScoreRing(doc, score) {
-    const s = Math.max(0, Math.min(100, Number(score) || 0));
-    const wrap = el(doc, "div", "zcp-ring");
-    const svg = doc.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", "0 0 44 44");
-    const circ = 2 * Math.PI * 18;
-    const bg = doc.createElementNS(SVG_NS, "circle");
-    bg.setAttribute("cx", "22");
-    bg.setAttribute("cy", "22");
-    bg.setAttribute("r", "18");
-    bg.setAttribute("fill", "none");
-    bg.setAttribute("stroke", "var(--zcp-border)");
-    bg.setAttribute("stroke-width", "4");
-    svg.appendChild(bg);
-    const fg = doc.createElementNS(SVG_NS, "circle");
-    fg.setAttribute("cx", "22");
-    fg.setAttribute("cy", "22");
-    fg.setAttribute("r", "18");
-    fg.setAttribute("fill", "none");
-    fg.setAttribute("stroke", s >= 90 ? "var(--zcp-ok)" : s >= 60 ? "var(--zcp-warn)" : "var(--zcp-bad)");
-    fg.setAttribute("stroke-width", "4");
-    fg.setAttribute("stroke-linecap", "round");
-    fg.setAttribute("stroke-dasharray", `${((circ * s) / 100).toFixed(2)} ${circ.toFixed(2)}`);
-    fg.setAttribute("transform", "rotate(-90 22 22)");
-    svg.appendChild(fg);
-    wrap.appendChild(svg);
-    wrap.appendChild(el(doc, "div", "zcp-ring-num", String(s)));
+    const s = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
+    const wrap = el(doc, "div", "zcp-ring is-arc-gauge");
+    const isLight = state.theme === "light";
+    const accentHex =
+      s >= 90
+        ? (isLight ? "#047857" : "#34d399")
+        : s >= 60
+        ? (isLight ? "#b45309" : "#fbbf24")
+        : (isLight ? "#b91c1c" : "#f87171");
+    const pgz =
+      (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+      (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+      null;
+    let mounted = null;
+    if (pgz && typeof pgz.renderZoteroSemicircularGaugeSvg === "function" && typeof pgz.mountZoteroAvionicsSvg === "function") {
+      const svgMarkup = pgz.renderZoteroSemicircularGaugeSvg({
+        value: s,
+        max: 100,
+        displayValue: String(s),
+        subLabel: "INTEGRITY",
+        theme: state.theme,
+        accentHex,
+        width: 98,
+        height: 58,
+      });
+      mounted = pgz.mountZoteroAvionicsSvg(doc, wrap, svgMarkup);
+    }
+    if (!mounted) {
+      const svg = doc.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 112 66");
+      const track = doc.createElementNS(SVG_NS, "path");
+      track.setAttribute("d", "M 18 50 A 38 38 0 0 1 94 50");
+      track.setAttribute("fill", "none");
+      track.setAttribute("stroke", "var(--zcp-border)");
+      track.setAttribute("stroke-width", "6.5");
+      track.setAttribute("stroke-linecap", "round");
+      svg.appendChild(track);
+      const ratio = s / 100;
+      if (ratio > 0.004) {
+        const endAngle = Math.PI * (1 - ratio);
+        const endX = (56 + 38 * Math.cos(endAngle)).toFixed(2);
+        const endY = (50 - 38 * Math.sin(endAngle)).toFixed(2);
+        const arc = doc.createElementNS(SVG_NS, "path");
+        arc.setAttribute("d", `M 18 50 A 38 38 0 0 1 ${endX} ${endY}`);
+        arc.setAttribute("fill", "none");
+        arc.setAttribute("stroke", accentHex);
+        arc.setAttribute("stroke-width", "6.5");
+        arc.setAttribute("stroke-linecap", "round");
+        svg.appendChild(arc);
+      }
+      const txt = doc.createElementNS(SVG_NS, "text");
+      txt.setAttribute("x", "56");
+      txt.setAttribute("y", "41");
+      txt.setAttribute("text-anchor", "middle");
+      txt.setAttribute("font-size", "13.5");
+      txt.setAttribute("font-weight", "800");
+      txt.setAttribute("fill", "var(--zcp-fg-strong)");
+      txt.textContent = String(s);
+      svg.appendChild(txt);
+      wrap.appendChild(svg);
+    }
+    wrap.appendChild(el(doc, "span", "zcp-ring-num is-sr-only", String(s)));
     return wrap;
   }
 
@@ -225,6 +261,57 @@
     state.selectedRowId = null;
     state.filter = "all";
     setStatus("Exited interactive Demo Audit.");
+  }
+
+  function getActiveBundleShareKitSpec() {
+    const cur = getActiveBundle();
+    const slug = state.api && typeof state.api.sanitizeFileName === "function"
+      ? state.api.sanitizeFileName((cur && cur.label) || "Provenance_Audit")
+      : String((cur && cur.label) || "Provenance_Audit").replace(/[^A-Za-z0-9._-]+/g, "_");
+    const mdId = `ext_prov_md_${slug}`;
+    const csvId = `ext_prov_csv_${slug}`;
+    return {
+      slug,
+      mdId,
+      csvId,
+      matchItem: (it) => Boolean(it && (it.id === mdId || it.id === csvId || String(it.id || "").startsWith(`${mdId}_`) || String(it.id || "").startsWith(`${csvId}_`))),
+      buildAssets: async () => {
+        const active = getActiveBundle();
+        if (!active || !active.audit) {
+          setStatus("Run an audit or Demo Audit first before staging certificates into Share Kit.", "warn");
+          return [];
+        }
+        const date = new Date().toISOString().slice(0, 10);
+        let rawMd = state.api.buildCertificateMarkdown(active, { note: active.label, date });
+        let rawCsv = state.api.buildCertificateCsv(active);
+        if (typeof state.api.scrubCertificateTextForIrbFailClosed === "function") {
+          rawMd = await state.api.scrubCertificateTextForIrbFailClosed(rawMd);
+          rawCsv = await state.api.scrubCertificateTextForIrbFailClosed(rawCsv);
+        }
+        return [
+          {
+            id: mdId,
+            title: `Provenance Certificate (.md) — ${active.label || slug}`,
+            fileName: `Provenance_Certificate_${slug}_${date}.md`,
+            ext: ".md",
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            content: rawMd,
+            tags: ["#citation-provenance", "#provenance-certificate"],
+          },
+          {
+            id: csvId,
+            title: `Provenance Matrix (.csv) — ${active.label || slug}`,
+            fileName: `Provenance_Certificate_${slug}_${date}.csv`,
+            ext: ".csv",
+            stageId: "l4",
+            sourceLabel: "Citation Provenance",
+            content: rawCsv,
+            tags: ["#citation-provenance", "#provenance-certificate"],
+          },
+        ];
+      },
+    };
   }
 
   function getVisibleRows(bundle) {
@@ -524,6 +611,7 @@
       const isSel = state.filter === ld.id;
       const lamp = el(doc, "button", `zcp-lamp ${ld.tone}${isSel ? " is-selected" : ""}`);
       lamp.type = "button";
+      lamp.setAttribute("aria-pressed", isSel ? "true" : "false");
       lamp.title = `Click to filter by ${ld.lbl} (click again for All)`;
       const lTop = el(doc, "div", "zcp-lamp-top");
       lTop.appendChild(el(doc, "span", `zcp-lamp-led ${ld.tone}`));
@@ -543,27 +631,33 @@
     bezel.appendChild(lampGrid);
     host.appendChild(bezel);
 
-    // Filter pills + search + split/stack toggle
+    // Authoritative ALL (N) reset key + active lamp readout + search + split/stack toggle
     const filterBar = el(doc, "div", "zcp-filter-bar");
     const pills = el(doc, "div", "zcp-pill-group");
-    for (const f of state.core?.FILTERS || [{ id: "all", label: "All" }]) {
-      const cnt = counts[f.id] || 0;
-      const btn = el(
-        doc,
-        "button",
-        "zcp-pill" + (state.filter === f.id ? " is-active" : "") + (cnt === 0 ? " is-zero" : ""),
-        `${f.label} (${cnt})`
-      );
-      btn.type = "button";
-      btn.addEventListener("click", () => {
-        state.filter = f.id;
-        render();
-      });
-      pills.appendChild(btn);
+    const isAllFilter = state.filter === "all";
+    const allResetBtn = el(
+      doc,
+      "button",
+      "zcp-all-reset-key" + (isAllFilter ? " is-active" : ""),
+      `ALL (${allRows.length})`
+    );
+    allResetBtn.type = "button";
+    allResetBtn.setAttribute("aria-pressed", isAllFilter ? "true" : "false");
+    allResetBtn.setAttribute("title", "Show all findings across all 8 annunciator lamps");
+    allResetBtn.addEventListener("click", () => {
+      state.filter = "all";
+      render();
+    });
+    pills.appendChild(allResetBtn);
+    if (!isAllFilter) {
+      const activeLampDef = lampDefs.find((d) => d.id === state.filter);
+      const activeLbl = activeLampDef ? activeLampDef.lbl : String(state.filter || "").toUpperCase();
+      pills.appendChild(el(doc, "span", "aa-lcd-readout zcp-active-filter-lcd", `LAMP · ${activeLbl}`));
     }
     if (state.selectedFileFilter) {
-      const clearF = el(doc, "button", "zcp-pill is-active", `File: ${state.selectedFileFilter} ×`);
+      const clearF = el(doc, "button", "zcp-all-reset-key is-active", `File: ${state.selectedFileFilter} ×`);
       clearF.type = "button";
+      clearF.setAttribute("aria-pressed", "true");
       clearF.addEventListener("click", () => {
         state.selectedFileFilter = null;
         render();
@@ -1126,13 +1220,49 @@
       }
     };
 
-    addActionCard(
-      "Colleague Share Kit Cart",
-      "Stages privacy-scrubbed Markdown (.md) and formula-safe CSV (.csv) Provenance Certificates directly into Command Center → Share & Diff.",
-      "🎁 + Share Kit",
-      "zcp-btn-cta",
-      stageBundleInShareKit
-    );
+    {
+      const shareCard = el(doc, "div", "zcp-card");
+      shareCard.appendChild(el(doc, "strong", "", "Colleague Share Kit Cart"));
+      shareCard.appendChild(
+        el(
+          doc,
+          "div",
+          "zcp-muted",
+          "Stages privacy-scrubbed Markdown (.md) and formula-safe CSV (.csv) Provenance Certificates directly into Command Center → Share & Diff."
+        )
+      );
+      const shareRow = el(doc, "div", "zcp-row-actions");
+      const shareBtn = el(doc, "button", "zcp-btn zcp-btn-cta", "🎁 + Share Kit");
+      shareBtn.type = "button";
+      const pgzShare =
+        (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+        (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+        null;
+      const skSpec = getActiveBundleShareKitSpec();
+      if (pgzShare && typeof pgzShare.bindZoteroShareKitToggle === "function") {
+        pgzShare.bindZoteroShareKitToggle(doc, shareBtn, {
+          labelIdle: "🎁 + Share Kit",
+          labelLoaded: "✓ Share Kit",
+          matchItem: skSpec.matchItem,
+          buildAssets: skSpec.buildAssets,
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: "Citation Provenance",
+          stageId: "l4",
+          onToggled: (loaded) => {
+            setStatus(
+              loaded
+                ? "🎁 Staged .md and .csv Provenance Certificates in 🛒 Colleague Share Kit."
+                : "Removed Provenance Certificates from Colleague Share Kit."
+            );
+          },
+        });
+      } else {
+        shareBtn.addEventListener("click", stageBundleInShareKit);
+      }
+      shareRow.appendChild(shareBtn);
+      shareCard.appendChild(shareRow);
+      grid.appendChild(shareCard);
+    }
 
     scroll.appendChild(grid);
 
@@ -1154,37 +1284,128 @@
   function renderModal(doc, root) {
     if (!state.modal) return;
     const m = state.modal;
+    const closeAndResolve = (val) => {
+      const done = m.resolve;
+      state.modal = null;
+      render();
+      done(val);
+    };
     const overlay = el(doc, "div", "zcp-modal-overlay");
     const card = el(doc, "div", "zcp-modal-card");
-    const mHead = el(doc, "div", "zcp-row-actions");
-    mHead.style.justifyContent = "space-between";
-    mHead.style.alignItems = "center";
-    mHead.appendChild(el(doc, "h3", "zcp-modal-title", m.title));
-    if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
-      const mRight = el(doc, "div", "zcp-row-actions");
-      if (typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
-        mRight.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
+    const mHead = el(doc, "div", "aa-pipe-head aa-uhead is-modal zcp-modal-uhead");
+    mHead.setAttribute("data-aa-tone", "provenance");
+    mHead.setAttribute("data-aa-theme", state.theme);
+
+    const logoCol = el(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+    const logoHost = el(doc, "div", "aa-pipe-logo aa-uhead-bento");
+    const isLightModal = state.theme === "light";
+    const modalBentoMarkup =
+      state.api?.renderProvenanceLogoBentoSvg?.(state.theme) ||
+      [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Citation Provenance logo">`,
+        `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${isLightModal ? "#f8fafc" : "#0b101b"}" stroke="${isLightModal ? "#cbd5e1" : "#24324a"}" stroke-width="1"/>`,
+        `<rect x="5" y="5" width="28" height="36" rx="7" fill="${isLightModal ? "#f59e0b" : "#d97706"}"/>`,
+        `<path d="M19 11 L26 14.5 V22.5 C26 27.5 22.8 31.4 19 33.2 C15.2 31.4 12 27.5 12 22.5 V14.5 Z" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-width="1.5"/>`,
+        `<path d="M15.8 22.2 L18.1 24.6 L22.5 19.6" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
+        `<rect x="40" y="5" width="31" height="18" rx="4.5" fill="${isLightModal ? "#ffffff" : "#111827"}" stroke="${isLightModal ? "#b45309" : "#fbbf24"}" stroke-opacity="0.55"/>`,
+        `<rect x="44" y="10" width="16" height="2.8" rx="1.4" fill="${isLightModal ? "#b45309" : "#fbbf24"}"/>`,
+        `<rect x="44" y="15.5" width="21" height="2.8" rx="1.4" fill="${isLightModal ? "#059669" : "#34d399"}"/>`,
+        `<rect x="40" y="27" width="31" height="14" rx="4.5" fill="${isLightModal ? "#ffffff" : "#111827"}" stroke="${isLightModal ? "#059669" : "#34d399"}" stroke-opacity="0.5"/>`,
+        `<circle cx="65" cy="34" r="2.6" fill="${isLightModal ? "#059669" : "#34d399"}"/>`,
+        `</svg>`,
+      ].join("");
+    appendSafeSvg(logoHost, modalBentoMarkup);
+    logoCol.appendChild(logoHost);
+
+    const pgz =
+      (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+      (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+      null;
+    if (pgz && typeof pgz.appendStagePill === "function") {
+      pgz.appendStagePill(doc, logoCol, "l4", { micro: true });
+    }
+    mHead.appendChild(logoCol);
+
+    const headCopy = el(doc, "div", "aa-pipe-head-copy aa-uhead-stack");
+    const titleRow = el(doc, "div", "aa-uhead-title-row");
+    titleRow.appendChild(el(doc, "h2", "aa-pipe-title aa-uhead-title zcp-modal-title", m.title || "Confirm Bare-DOI Retraction Check"));
+    headCopy.appendChild(titleRow);
+    headCopy.appendChild(el(doc, "div", "aa-pipe-sub aa-uhead-sub", "Opt-in Crossref & OpenAlex DOI verification (zero manuscript prose transmitted)"));
+    mHead.appendChild(headCopy);
+
+    const mRight = el(doc, "div", "aa-uhead-right zcp-modal-head-right");
+    if (pgz && typeof pgz.createBetaBadge === "function") {
+      mRight.appendChild(
+        pgz.createBetaBadge(doc, {
           stageId: "l4",
           sourcePluginId: "zotero-citation-provenance@asstrole",
-          sourcePluginName: m.title || "Citation Provenance Dialog",
-        }));
-      }
-      mRight.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
-        compact: true,
-        stageId: "l4",
-        sourcePluginId: "zotero-citation-provenance@asstrole",
-        sourcePluginName: m.title || "Citation Provenance Dialog",
-      }));
-      if (typeof AporiaPipelineGuideZotero.createGuideIconButton === "function" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
-        mRight.appendChild(AporiaPipelineGuideZotero.createGuideIconButton(doc, {
+          sourcePluginName: m.title || "Citation Provenance",
+        })
+      );
+    }
+    if (pgz && typeof pgz.createCaptureCartButton === "function") {
+      mRight.appendChild(
+        pgz.createCaptureCartButton(doc, {
+          compact: true,
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: m.title || "Citation Provenance",
+        })
+      );
+    }
+    if (pgz && typeof pgz.createDoctorIconButton === "function") {
+      mRight.appendChild(
+        pgz.createDoctorIconButton(doc, {
+          compact: true,
+          skipCart: true,
+          stageId: "l4",
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: m.title || "Citation Provenance",
+        })
+      );
+    }
+    if (pgz && typeof pgz.createGuideIconButton === "function" && typeof pgz.openStudioGuideDialog === "function") {
+      mRight.appendChild(
+        pgz.createGuideIconButton(doc, {
+          compact: true,
           title: "Open Citation Provenance Retraction Shield Guide",
           onClick: () => {
-            AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "citation-provenance", { initialTab: "retraction-loop" });
+            pgz.openStudioGuideDialog(doc, "citation-provenance", { initialTab: "retraction-loop" });
           },
-        }));
-      }
-      mHead.appendChild(mRight);
+        })
+      );
     }
+    const orbBtn = el(doc, "button", "aa-sguide-orb-btn zcp-modal-orb-btn");
+    orbBtn.type = "button";
+    orbBtn.setAttribute("title", "Aporia Atelier — Click for Suite Cockpit & Plugins");
+    orbBtn.setAttribute("aria-label", "Aporia Atelier");
+    appendSafeSvg(
+      orbBtn,
+      [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="16" height="16" aria-hidden="true">`,
+        `<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="${isLightModal ? "#4F46E5" : "#6366F1"}" stroke-width="1.75" stroke-linecap="round"/>`,
+        `<circle cx="22.3" cy="5.7" r="1.5" fill="${isLightModal ? "#7C3AED" : "#A78BFA"}"/>`,
+        `<path d="M 8.6 20.4 L 14 7.0 L 19.4 20.4" fill="none" stroke="${isLightModal ? "#6D28D9" : "#8B5CF6"}" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>`,
+        `<line x1="10.6" y1="15.8" x2="17.4" y2="15.8" stroke="${isLightModal ? "#5B21B6" : "#7C3AED"}" stroke-width="1.45" stroke-linecap="round"/>`,
+        `<circle cx="14" cy="15.8" r="1.75" fill="${isLightModal ? "#5B21B6" : "#7C3AED"}" stroke="${isLightModal ? "#DDD6FE" : "#C4B5FD"}" stroke-width="0.9"/>`,
+        `</svg>`,
+      ].join("")
+    );
+    orbBtn.addEventListener("click", (ev) => {
+      if (pgz && typeof pgz.handleZoteroAporiaOrbActivation === "function") {
+        pgz.handleZoteroAporiaOrbActivation(window, doc, orbBtn, ev);
+      }
+    });
+    mRight.appendChild(orbBtn);
+
+    const closeX = el(doc, "button", "aa-zpipe-close", "×");
+    closeX.type = "button";
+    closeX.setAttribute("title", "Close dialog (Esc)");
+    closeX.setAttribute("aria-label", "Close dialog (Esc)");
+    closeX.addEventListener("click", () => closeAndResolve(false));
+    mRight.appendChild(closeX);
+
+    mHead.appendChild(mRight);
     card.appendChild(mHead);
     card.appendChild(
       el(
@@ -1205,20 +1426,10 @@
     const acts = el(doc, "div", "zcp-modal-actions");
     const cancel = el(doc, "button", "zcp-btn", "Cancel");
     cancel.type = "button";
-    cancel.addEventListener("click", () => {
-      const done = m.resolve;
-      state.modal = null;
-      render();
-      done(false);
-    });
+    cancel.addEventListener("click", () => closeAndResolve(false));
     const ok = el(doc, "button", "zcp-btn zcp-btn-cta", `Check ${m.doiCount} DOI(s)`);
     ok.type = "button";
-    ok.addEventListener("click", () => {
-      const done = m.resolve;
-      state.modal = null;
-      render();
-      done(true);
-    });
+    ok.addEventListener("click", () => closeAndResolve(true));
     acts.appendChild(cancel);
     acts.appendChild(ok);
     card.appendChild(acts);
@@ -1252,7 +1463,7 @@
       const hubTop = isLight ? "#f59e0b" : "#fbbf24";
       const hubBot = isLight ? "#92400e" : "#b45309";
       return [
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Citation Provenance Auditor logo">`,
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Citation Provenance logo">`,
         `<defs><linearGradient id="zcp-fb-hub" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBot}"/></linearGradient></defs>`,
         `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
         `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#zcp-fb-hub)"/>`,
@@ -1271,7 +1482,7 @@
     brand.classList.add("aa-uhead", "is-workspace");
     brand.setAttribute("data-aa-tone", "provenance");
     brand.appendChild(logoHost);
-    const titleEl = el(doc, "h1", "zcp-title aa-zws-title aa-uhead-title", "Citation Provenance Auditor");
+    const titleEl = el(doc, "h1", "zcp-title aa-zws-title aa-uhead-title", "Citation Provenance");
     brand.appendChild(titleEl);
     if (window.AporiaPipelineGuideZotero) {
       if (typeof window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav === "function") {
@@ -1285,7 +1496,7 @@
         window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(doc, {
           stageId: "l4",
           sourcePluginId: "zotero-citation-provenance@asstrole",
-          sourcePluginName: "Citation Provenance Auditor (Zotero)",
+          sourcePluginName: "Citation Provenance (Zotero)",
         });
       }
       window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(doc, titleEl, "l4", {
@@ -1307,96 +1518,38 @@
       state.tab = "notes";
       render();
     });
-    const btnShareKit = el(doc, "button", "zcp-btn zcp-btn-with-ico");
+    const btnShareKit = el(doc, "button", "zcp-btn zcp-btn-with-ico", "🎁 + Share Kit");
     btnShareKit.type = "button";
-    btnShareKit.setAttribute("title", "Export .md and .csv Provenance Certificates and stage directly into the Colleague Share Kit Cart");
     {
-      const SVG_NS = "http://www.w3.org/2000/svg";
-      const gSvg = doc.createElementNS(SVG_NS, "svg");
-      gSvg.setAttribute("viewBox", "0 0 24 24");
-      gSvg.setAttribute("width", "13");
-      gSvg.setAttribute("height", "13");
-      gSvg.setAttribute("fill", "none");
-      gSvg.setAttribute("stroke", "currentColor");
-      gSvg.setAttribute("stroke-width", "2");
-      gSvg.setAttribute("stroke-linecap", "round");
-      gSvg.setAttribute("stroke-linejoin", "round");
-      gSvg.setAttribute("class", "zcp-btn-ico-svg");
-      for (const d of [
-        "M20 12v10H4V12",
-        "M2 7h20v5H2z",
-        "M12 22V7",
-        "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z",
-        "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z",
-      ]) {
-        const p = doc.createElementNS(SVG_NS, "path");
-        p.setAttribute("d", d);
-        gSvg.appendChild(p);
-      }
-      btnShareKit.appendChild(gSvg);
-      btnShareKit.appendChild(doc.createTextNode("+ Share Kit"));
-    }
-    btnShareKit.addEventListener("click", async () => {
-      const cur = getActiveBundle();
-      if (!cur || !cur.audit) {
-        setStatus("Run an audit or Demo Audit first before staging certificates into Share Kit.", "warn");
-        return;
-      }
-      const z = (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
-      const pgz =
+      const pgzHdrShare =
         (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
         (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
-        (z && z.AporiaPipelineGuideZotero);
-      const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
-      if ((!pgz || typeof pgz.stageZoteroShareKitAssets !== "function") && typeof stageFn !== "function") {
-        setStatus("Share Kit Cart runtime unavailable.", "warn");
-        return;
-      }
-      try {
-        const slug = state.api.sanitizeFileName(cur.label || "Provenance_Audit");
-        const date = new Date().toISOString().slice(0, 10);
-        let rawMd = state.api.buildCertificateMarkdown(cur, { note: cur.label, date });
-        let rawCsv = state.api.buildCertificateCsv(cur);
-        if (typeof state.api.scrubCertificateTextForIrbFailClosed === "function") {
-          rawMd = await state.api.scrubCertificateTextForIrbFailClosed(rawMd);
-          rawCsv = await state.api.scrubCertificateTextForIrbFailClosed(rawCsv);
-        }
-        const payload = [
-          {
-            id: `ext_prov_md_${slug}_${date}`,
-            title: `Provenance Certificate (.md) — ${cur.label || slug}`,
-            fileName: `Provenance_Certificate_${slug}_${date}.md`,
-            ext: ".md",
-            stageId: "l4",
-            sourceLabel: "Citation Provenance",
-            content: rawMd,
-            tags: ["#citation-provenance", "#provenance-certificate"],
+        null;
+      const skSpec = getActiveBundleShareKitSpec();
+      if (pgzHdrShare && typeof pgzHdrShare.bindZoteroShareKitToggle === "function") {
+        pgzHdrShare.bindZoteroShareKitToggle(doc, btnShareKit, {
+          labelIdle: "🎁 + Share Kit",
+          labelLoaded: "✓ Share Kit",
+          tipIdle: "Export .md and .csv Provenance Certificates and stage directly into the Colleague Share Kit Cart",
+          tipLoaded: "Provenance Certificates staged in Colleague Share Kit — click again to unload",
+          matchItem: skSpec.matchItem,
+          buildAssets: skSpec.buildAssets,
+          sourcePluginId: "zotero-citation-provenance@asstrole",
+          sourcePluginName: "Citation Provenance",
+          stageId: "l4",
+          onToggled: (loaded) => {
+            if (loaded) setStatus("🎁 Staged .md and .csv Provenance Certificates in 🛒 Colleague Share Kit.");
+            else setStatus("Removed Provenance Certificates from Colleague Share Kit.");
           },
-          {
-            id: `ext_prov_csv_${slug}_${date}`,
-            title: `Provenance Matrix (.csv) — ${cur.label || slug}`,
-            fileName: `Provenance_Certificate_${slug}_${date}.csv`,
-            ext: ".csv",
-            stageId: "l4",
-            sourceLabel: "Citation Provenance",
-            content: rawCsv,
-            tags: ["#citation-provenance", "#provenance-certificate"],
-          },
-        ];
-        if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
-          await pgz.stageZoteroShareKitAssets(window, payload, {
-            stageId: "l4",
-            sourceLabel: "Citation Provenance",
-            openShareTab: false,
-          });
-        } else {
-          await stageFn(payload, { parentWin: window, openShareTab: false });
-        }
-        setStatus("🎁 Staged .md and .csv Provenance Certificates in 🛒 Colleague Share Kit.");
-      } catch (e) {
-        setStatus(`Share Kit staging failed: ${e.message || e}`, "error");
+        });
+      } else {
+        btnShareKit.setAttribute("aria-pressed", "false");
+        btnShareKit.addEventListener("click", async () => {
+          const assets = await skSpec.buildAssets();
+          if (assets.length) setStatus("🎁 Prepared .md and .csv Provenance Certificates for Share Kit.");
+        });
       }
-    });
+    }
     const btnDemo = el(doc, "button", "zcp-btn", state.demoBundle ? "Exit Demo" : "🧪 Demo Audit");
     btnDemo.type = "button";
     btnDemo.setAttribute("title", state.demoBundle ? "Exit the in-memory sample audit" : "Run a 100% offline in-memory 5-citation sample audit");
@@ -1408,15 +1561,6 @@
     btnShield.type = "button";
     btnShield.addEventListener("click", () => {
       state.tab = "shield";
-      render();
-    });
-    const btnTheme = el(doc, "button", "zcp-btn", state.theme === "dark" ? "Light" : "Dark");
-    btnTheme.type = "button";
-    btnTheme.addEventListener("click", () => {
-      state._userToggledTheme = true;
-      state.theme = state.theme === "dark" ? "light" : "dark";
-      if (doc.documentElement) doc.documentElement.setAttribute("data-user-theme", state.theme);
-      state.api?.setPref?.("window.theme", "user:" + state.theme);
       render();
     });
     const btnPrefs = el(doc, "button", "zcp-btn", "Settings");
@@ -1458,13 +1602,13 @@
     const btnGuide = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createGuideIconButton)
       ? AporiaPipelineGuideZotero.createGuideIconButton(doc, {
           active: Boolean(state.showGuide),
-          title: "Open Citation Provenance Auditor — 5-Tab Pre-Submission Visual Guide",
+          title: "Open Citation Provenance — 5-Tab Pre-Submission Visual Guide",
           onClick: openProvenanceStudioGuide,
         })
       : el(doc, "button", `aa-guide-icon-btn${state.showGuide ? " is-active" : ""}`, "?");
     if (typeof AporiaPipelineGuideZotero === "undefined" || !AporiaPipelineGuideZotero.createGuideIconButton) {
       btnGuide.type = "button";
-      btnGuide.setAttribute("title", "Open Citation Provenance Auditor — 5-Tab Visual Guide");
+      btnGuide.setAttribute("title", "Open Citation Provenance — 5-Tab Visual Guide");
       btnGuide.addEventListener("click", openProvenanceStudioGuide);
     }
 
@@ -1473,7 +1617,6 @@
     actions.appendChild(btnDemo);
     actions.appendChild(btnShield);
     actions.appendChild(btnShareKit);
-    actions.appendChild(btnTheme);
     actions.appendChild(btnPrefs);
 
     const openAuditCc = () => {
@@ -1499,7 +1642,7 @@
       brandPair.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
         stageId: "l4",
         sourcePluginId: "zotero-citation-provenance@asstrole",
-        sourcePluginName: "Citation Provenance Auditor (Zotero)",
+        sourcePluginName: "Citation Provenance (Zotero)",
       }));
     }
     if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createCaptureCartButton === "function") {
@@ -1535,7 +1678,7 @@
 
     if (state.showGuide) {
       const gCard = el(doc, "div", "zcp-card");
-      gCard.appendChild(el(doc, "div", "zcp-field-lbl", "Citation Provenance Auditor — 60-Second Pre-Submission Guide"));
+      gCard.appendChild(el(doc, "div", "zcp-field-lbl", "Citation Provenance — 60-Second Pre-Submission Guide"));
       gCard.appendChild(
         el(
           doc,
@@ -1644,24 +1787,36 @@
       state.api = io.api || (zFallback && zFallback.CitationProvenance && zFallback.CitationProvenance.api) || null;
       state.core = io.core || (typeof CitationProvenanceCore !== "undefined" ? CitationProvenanceCore : null);
       const savedWinTheme = String(state.api?.getPref?.("window.theme", "auto") || "auto");
-      state.theme =
-        savedWinTheme === "user:light"
-          ? "light"
-          : savedWinTheme === "user:dark"
-          ? "dark"
-          : detectInitialProvenanceTheme();
-      try {
-        if (window.matchMedia) {
-          const mq = window.matchMedia("(prefers-color-scheme: light)");
-          const onMq = () => {
-            if (!state._userToggledTheme) {
-              state.theme = detectInitialProvenanceTheme();
-              render();
-            }
-          };
-          if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMq);
+      if (savedWinTheme.startsWith("user:")) {
+        try {
+          state.api?.setPref?.("window.theme", "auto");
+        } catch (_) {}
+      }
+      if (document && document.documentElement) {
+        document.documentElement.removeAttribute("data-user-theme");
+      }
+      state.theme = detectInitialProvenanceTheme();
+      const applyTheme = (nextTheme) => {
+        if (document && document.documentElement) {
+          document.documentElement.removeAttribute("data-user-theme");
         }
-      } catch (_) {}
+        const resolved = nextTheme === "light" || nextTheme === "dark" ? nextTheme : detectInitialProvenanceTheme();
+        if (state.theme !== resolved) {
+          state.theme = resolved;
+          render();
+        }
+      };
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.bindZoteroThemeWatcher === "function") {
+        state.unsubTheme = AporiaPipelineGuideZotero.bindZoteroThemeWatcher(document, applyTheme, null, { persistent: true });
+      } else {
+        try {
+          if (window.matchMedia) {
+            const mq = window.matchMedia("(prefers-color-scheme: light)");
+            const onMq = () => applyTheme(detectInitialProvenanceTheme());
+            if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMq);
+          }
+        } catch (_) {}
+      }
       if (io.initialTab && TAB_META[io.initialTab]) state.tab = io.initialTab;
       const launchGuideOnInit = Boolean(io.initialShowGuide);
       if (launchGuideOnInit && (typeof AporiaPipelineGuideZotero === "undefined" || typeof AporiaPipelineGuideZotero.openStudioGuideDialog !== "function")) {
