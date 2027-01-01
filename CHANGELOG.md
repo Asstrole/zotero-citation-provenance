@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.12] - 2027-01-01
+
+- Harmonized Citation Provenance GitHub README, Companion Suite table & citation metadata, plus synced 17-way Pipeline & Visual Studio Guide catalog (api._rev = 5).
+
 ## [1.1.11] - 2027-01-01
 
 - Unified Citation Provenance naming parity, 100% zero-<select>/<menulist> Zotero Avionics custom selectors, 4-Archetype Avionics de-pilling across Provenance Shield & claim rows, and live Dark/Light overlay theme watcher.

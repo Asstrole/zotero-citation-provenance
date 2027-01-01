@@ -6,16 +6,16 @@
 <br>
 <img src="docs/release-date-badge.svg" height="26" alt="Public Beta · Zotero 7–11 &amp; Obsidian">
 
-<h1>Citation Provenance Auditor</h1>
+<h1>Citation Provenance</h1>
 
 <img src="docs/layer-badge.svg" height="26" alt="L4 · AUDIT">
 
 <p><strong>Layer 4 · Verbatim Audit Suite Plugin for Aporia Atelier</strong><br>
-<sub>Zotero 7–11 · <code>v1.1.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-citation-provenance">Obsidian Edition</a></sub></p>
+<sub>Zotero 7–11 · <code>v1.1.12</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-citation-provenance">Obsidian Edition</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/zotero-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/zotero-evidence-loom">L3.5 · Loom</a> · <strong>L4 · Provenance</strong> · <a href="https://github.com/Asstrole/zotero-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
-<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v110">What's New</a> · <a href="#60-second-quick-start">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="#privacy--network-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1112">What's New</a> · <a href="#60-second-quick-start">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="#privacy--network-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
 
 </div>
 
@@ -39,6 +39,11 @@ Reuses the exact byte-identical `provenance-core.js` engine shared with [`obsidi
 ![Citation Provenance Auditor Zotero Workspace Preview](docs/zotero-provenance-preview.svg)
 
 ---
+
+### What's New in v1.1.12
+
+- **Harmonized `Citation Provenance` Display Name, Cross-OS Linked-File Hardening & Dual-Open `[Open PDF (p. X) | ⧉]` Pop-Outs:** Unified the user-facing display name to **Citation Provenance**, guarded `PathUtils.filename` against Windows-migrated linked attachments on Linux/macOS, and paired audited claim and bibliography rows with Dual-Open **`[Open PDF (p. X) | ⧉]`** standalone Reader window clusters.
+- **`100%` Zero-`<select>`/`<menulist>` Zotero Avionics Selectors, Atomic `.tmp`/`.bak` Atelier Cart & Upgraded `[?]` Studio Guides:** Replaced all native `<select>`/`<menulist>` menus with Dark/Light Zotero Avionics selectors + Dark-GTK surface luminance Light-Mode guards, added atomic `.tmp`/`.bak` cross-session `[🛒]` Atelier Cart persistence & the `41`-module in-suite Organon Component Picker, and refreshed `[?]` Visual Studio Guides.
 
 ### What's New in v1.1.0
 
@@ -102,14 +107,14 @@ Reuses the exact byte-identical `provenance-core.js` engine shared with [`obsidi
 
 | Layer | Zotero 7–11 Plugin | Obsidian / MCP Companion |
 | :---: | :--- | :--- |
-| **L0** — Library & Hygiene | [zotero-library-sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`) | [obsidian-taxonomy-zotero-sync](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) |
-| **L1** — Coding & Note Highlights | [zotero-taxonomy-notetaker](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`) | [obsidian-taxonomy-notetaker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) |
-| **L1.5** — Plain-Markdown & Zotero CAQDAS | [zotero-qualitative-studio](https://github.com/Asstrole/zotero-qualitative-studio) (`v1.0.0`) | [obsidian-qualitative-studio](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.4`) |
-| **L2** — Verbatim Taxonomy Triage & Command Center | [zotero-taxonomy-triage](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.4`) | [obsidian-taxonomy-triage](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.4`) |
-| **L3** — Cross-Corpus Epistemic Synthesis | [zotero-taxonomy-constellation](https://github.com/Asstrole/zotero-taxonomy-constellation) (`v1.6.4`) | [obsidian-taxonomy-constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.12.4`) |
-| **L3.5** — Manuscript Loom & R&R Studio | [zotero-evidence-loom](https://github.com/Asstrole/zotero-evidence-loom) (`v1.0.0`) | [obsidian-evidence-loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.4`) |
-| **L4** — Citation Provenance & Retraction Shield | **zotero-citation-provenance** (`v1.1.4`) | [obsidian-citation-provenance](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.4`) |
-| **L5** — AI Workbench, Fleet & MCP | [zotero-atelier-organon](https://github.com/Asstrole/zotero-atelier-organon) (`v1.1.0`) | [obsidian-atelier-organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.0`) · [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.0`) · [MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources) |
+| **L0** — Library & Hygiene | [zotero-library-sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.14`) | [obsidian-taxonomy-zotero-sync](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.14`) |
+| **L1** — Coding & Note Highlights | [zotero-taxonomy-notetaker](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.11`) | [obsidian-taxonomy-notetaker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.11`) |
+| **L1.5** — Plain-Markdown & Zotero CAQDAS | [zotero-qualitative-studio](https://github.com/Asstrole/zotero-qualitative-studio) (`v1.0.7`) | [obsidian-qualitative-studio](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.11`) |
+| **L2** — Verbatim Taxonomy Triage & Command Center | [zotero-taxonomy-triage](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.12`) | [obsidian-taxonomy-triage](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.11`) |
+| **L3** — Cross-Corpus Epistemic Synthesis | [zotero-taxonomy-constellation](https://github.com/Asstrole/zotero-taxonomy-constellation) (`v1.6.12`) | [obsidian-taxonomy-constellation](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.12.12`) |
+| **L3.5** — Manuscript Loom & R&R Studio | [zotero-evidence-loom](https://github.com/Asstrole/zotero-evidence-loom) (`v1.0.7`) | [obsidian-evidence-loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.11`) |
+| **L4** — Citation Provenance & Retraction Shield | **zotero-citation-provenance** (`v1.1.12`, *this repo*) | [obsidian-citation-provenance](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.11`) |
+| **L5** — AI Workbench, Fleet & MCP | [zotero-atelier-organon](https://github.com/Asstrole/zotero-atelier-organon) (`v1.1.11`) | [obsidian-atelier-organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.11`) · [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.11`) · [MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources) |
 
 ---
 
@@ -118,14 +123,14 @@ Reuses the exact byte-identical `provenance-core.js` engine shared with [`obsidi
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Citation Provenance Auditor for Zotero 7–11* (Version 1.1.0) [Computer software]. https://github.com/Asstrole/zotero-citation-provenance
+> Aporia Atelier. (2026). *Citation Provenance for Zotero 7–11* (Version 1.1.12) [Computer software]. https://github.com/Asstrole/zotero-citation-provenance
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_zotero_citation_provenance_2026,
   author  = {{Aporia Atelier}},
-  title   = {Citation Provenance Auditor for Zotero 7--11},
-  version = {1.1.0},
+  title   = {Citation Provenance for Zotero 7--11},
+  version = {1.1.12},
   year    = {2026},
   url     = {https://github.com/Asstrole/zotero-citation-provenance},
   license = {MIT}
